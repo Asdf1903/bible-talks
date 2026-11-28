@@ -615,20 +615,156 @@ window.BibleReader = { start: function (reading) {
     paintListenButton();
   }
 
-  if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
-    listenBtn.hidden = true; // este navegador no puede leer en voz alta
-  } else {
+  /* ---------- 6b. La voz de Neil (MP3 grabado desde el panel) ----------
+     Si el estudio tiene grabación (reading.audio) y el texto no ha cambiado desde
+     que se grabó (misma "huella", assets/spoken-text.js), Listen toca el MP3.
+     Si no, usa la voz de la computadora (arriba).
+     El panel anotó en qué segundo empieza cada párrafo (audio.blockTimes). Con eso
+     se resalta el párrafo que va diciendo; dentro del párrafo, la oración se calcula
+     por proporción del tiempo. Cuando lo que dice pasa a otra página, cambia sola. */
+  var canSpeak = !!synth && typeof SpeechSynthesisUtterance !== "undefined";
+  var useNeil = false;   // se decide al arrancar, ya con la lectura pintada
+  var neil = null;       // el reproductor (<audio>) con la voz de Neil
+  var neilTimes = [];    // segundo en que empieza cada bloque (null = no se dice)
+  var neilMark = "";     // lo último resaltado ("bloque:oración"), para no repetir
+  var neilStarted = false;
+
+  function neilAudioOk() {
+    var a = reading.audio;
+    if (!a || !/^https:\/\//.test(a.url || "") || !a.blockTimes || !window.SpokenText) return false;
+    try {
+      var scr = SpokenText.script(reading);
+      return SpokenText.fingerprint(scr.blocks.join("\n")) === a.fingerprint &&
+        a.blockTimes.length === blocks().length;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ¿Qué bloque se está diciendo en el segundo t? (-1 = todavía ninguno)
+  function neilBlockAt(t) {
+    var bi = -1;
+    for (var i = 0; i < neilTimes.length; i++) {
+      if (neilTimes[i] != null && neilTimes[i] <= t + 0.05) bi = i;
+    }
+    return bi;
+  }
+  // Segundo en que termina el bloque bi (= empieza el siguiente que se dice)
+  function neilEndOf(bi) {
+    for (var j = bi + 1; j < neilTimes.length; j++) if (neilTimes[j] != null) return neilTimes[j];
+    return (neil && isFinite(neil.duration) && neil.duration) || reading.audio.duration || neilTimes[bi] + 1;
+  }
+
+  function neilTick() {
+    var t = neil.currentTime, bi = neilBlockAt(t);
+    var el = blocks()[bi];
+    if (!el) return;
+    var info = unitsOf(el);
+    if (!info.list.length) return;
+    var ui = 0;
+    if (info.map && info.list.length > 1) {
+      var start = neilTimes[bi], end = neilEndOf(bi);
+      var pos = Math.max(0, Math.min(0.999, (t - start) / Math.max(0.1, end - start))) * info.map.text.length;
+      while (ui < info.list.length - 1 && info.list[ui].to <= pos) ui++;
+    }
+    var key = bi + ":" + ui;
+    if (key === neilMark) return;
+    neilMark = key;
+    current = { block: bi, unit: ui };
+    markUnit(el, info, info.list[ui]);
+  }
+
+  // Segundo donde empieza un punto { block, unit } del texto
+  function neilTimeOf(point) {
+    var bi = point.block;
+    while (bi < neilTimes.length && neilTimes[bi] == null) bi++;
+    if (bi >= neilTimes.length) return 0;
+    var t = neilTimes[bi];
+    if (bi === point.block && point.unit > 0) {
+      var info = unitsOf(blocks()[bi]), u = info.list[point.unit];
+      if (info.map && u) t += (u.from / info.map.text.length) * (neilEndOf(bi) - t);
+    }
+    return t;
+  }
+
+  function neilSeek(t) {
+    // Antes de saber cuánto dura, el celular no deja moverse: esperar a que sepa
+    if (neil.readyState >= 1) neil.currentTime = t;
+    else neil.addEventListener("loadedmetadata", function () { neil.currentTime = t; }, { once: true });
+  }
+
+  function neilSetup() {
+    neil = new Audio(reading.audio.url);
+    neil.preload = "auto";
+    neilTimes = reading.audio.blockTimes;
+    neil.addEventListener("timeupdate", neilTick);
+    // Pausa o play desde afuera (pantalla bloqueada, audífonos): el botón se entera
+    neil.addEventListener("play", function () { playing = true; paintListenButton(); });
+    neil.addEventListener("pause", function () { playing = false; paintListenButton(); });
+    neil.addEventListener("ended", function () {
+      playing = false;
+      neilStarted = false;
+      neilMark = "";
+      current = null;
+      clearMarks();
+      paintListenButton();
+    });
+    // Si el MP3 no carga (sin internet, se borró), la voz de la computadora lo lee
+    neil.addEventListener("error", function () {
+      var was = playing;
+      useNeil = false;
+      playing = false;
+      paintListenButton();
+      if (!canSpeak) listenBtn.hidden = true;
+      else if (was) startListening();
+    });
+    // Nombre en la pantalla bloqueada del celular
+    if ("mediaSession" in navigator && window.MediaMetadata) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: reading.title, artist: reading.author || "Bible Talks", album: "Bible Talks"
+        });
+      } catch (e) {}
+    }
+  }
+
+  function neilStart() {
+    if (!neil) neilSetup();
+    var from = startPoint();
+    // Pausa y play en el mismo lugar: solo seguir. Si cambió de página: desde lo que ve.
+    if (!(neilStarted && from === current)) {
+      neilSeek(neilTimeOf(from));
+      neilMark = "";
+    }
+    neilStarted = true;
+    playing = true;
+    paintListenButton();
+    neil.play().catch(function () { playing = false; paintListenButton(); });
+  }
+
+  function neilStop() {
+    if (neil) neil.pause();
+    playing = false;
+    paintListenButton();
+  }
+
+  if (canSpeak) {
     pickVoice();
     if (synth.addEventListener) synth.addEventListener("voiceschanged", pickVoice);
-    listenBtn.addEventListener("click", function () { playing ? stopListening() : startListening(); });
-    window.addEventListener("pagehide", stopListening);
   }
+  listenBtn.addEventListener("click", function () {
+    if (playing) { if (useNeil) neilStop(); else stopListening(); return; }
+    if (useNeil) neilStart(); else if (canSpeak) startListening();
+  });
+  window.addEventListener("pagehide", function () { if (useNeil) neilStop(); else stopListening(); });
 
   /* ---------- 7. Arrancar ---------- */
 
   render();
   paintThemeButton();
   paintListenButton();
+  useNeil = neilAudioOk();
+  listenBtn.hidden = !useNeil && !canSpeak; // sin voz de Neil ni del navegador: no hay botón
 
   var savedBlock = isPreview ? 0 : (parseInt(load("bt-pos-" + reading.id, "0"), 10) || 0);
   pagesEl.style.setProperty("--read-size", SIZES[sizeIndex] + "px");

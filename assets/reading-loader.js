@@ -72,7 +72,8 @@ async function load() {
     publishedAt: isoDate(r.publishAt),
     pdfUrl: r.pdfUrl || null,
     bodyHtml: r.bodyHtml,
-    image: r.image || ""
+    image: r.image || "",
+    audio: r.audio || null // la voz de Neil (MP3), si ya se grabó desde el panel
   });
 
   // Vista previa de un borrador: aviso que también sirve para regresar al panel.

@@ -489,13 +489,13 @@
               </div>
             </div>
 
-            <!-- La voz de Neil (ElevenLabs). Por ahora es una PRUEBA: arma el audio y se
-                 escucha aquí, pero no se guarda (guardarlo necesita Firebase Storage = Blaze).
-                 La lógica está en admin/voice.js. -->
+            <!-- La voz de Neil (ElevenLabs): graba el estudio, lo guarda en Firebase Storage
+                 y el botón Listen del sitio lo toca. La lógica está en admin/voice.js
+                 y en admin.js ("La voz de Neil"). -->
             <div class="card voice-card" id="voiceCard">
-              <h2 class="voice-title">Neil’s voice <span class="chip draft">Test</span></h2>
+              <h2 class="voice-title">Neil’s voice</h2>
               <p class="small muted" id="voiceInfo">Checking…</p>
-              <button class="btn" id="voiceBtn" type="button" disabled>Hear it in Neil’s voice</button>
+              <button class="btn" id="voiceBtn" type="button" disabled>Record in Neil’s voice</button>
               <div class="voice-progress" id="voiceProgress" hidden>
                 <div class="voice-bar"><span id="voiceBar"></span></div>
                 <p class="small" id="voiceProgressText"></p>

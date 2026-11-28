@@ -1,0 +1,40 @@
+// =========================================================
+// Reglas de seguridad de Firebase Storage: Bible Talks
+// Storage guarda los archivos grandes: por ahora, la voz de Neil (MP3).
+//
+// Cómo se sube: consola de Firebase → Storage → pestaña Rules →
+// borrar lo que hay, pegar TODO este archivo → Publish.
+// La primera vez, Firebase pregunta si Storage puede consultar Firestore
+// (para saber quién es admin): decirle que sí ("Grant access").
+// (Subirlo igual en los dos proyectos: bible-talks-ee75e y bible-talks-test.)
+//
+// Quién es admin: el mismo documento admins/{uid} de Firestore (ver firestore.rules).
+// =========================================================
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null &&
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+
+    // La voz de Neil: audio/{estudio}/{huella}.mp3
+    // - Cualquiera la escucha (los estudios son públicos).
+    // - Solo Neil e Isra la suben o la borran, y solo MP3 de menos de 40 MB
+    //   (un estudio de 25 minutos pesa unos 12 MB).
+    match /audio/{readingId}/{file} {
+      allow read: if true;
+      allow create, update: if isAdmin() &&
+        request.resource.contentType == 'audio/mpeg' &&
+        request.resource.size < 40 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    // Todo lo demás: cerrado
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

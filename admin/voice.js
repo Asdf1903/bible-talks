@@ -10,13 +10,18 @@
      4. Los MP3 se pegan en uno solo y se anota en qué segundo empieza cada
         párrafo (para que el lector cambie de página solo mientras habla)
 
-   Hoy (sin Firebase Storage) el MP3 se queda en la memoria del navegador para
-   escucharlo. Cuando haya Storage (plan Blaze), el mismo resultado se sube a
-   audio/{id}.mp3 y se guarda en el estudio.
+     5. saveAudio() sube el MP3 a Firebase Storage (audio/{estudio}/{huella}.mp3)
+        y regresa los datos que admin.js guarda en el estudio (campo `audio`).
+        La página de lectura toca ese MP3 mientras la huella siga igual al texto.
 
    Gastar créditos: solo al ARMAR el audio. Escucharlo no gasta.
    ========================================================= */
-import { auth } from "../assets/firebase.js";
+import { app, auth } from "../assets/firebase.js";
+import {
+  getStorage, ref, uploadBytes, getDownloadURL, deleteObject
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-storage.js";
+
+const storage = getStorage(app);
 
 const CHUNK_CHARS = 2000;
 
@@ -30,7 +35,9 @@ const MESSAGES = {
   "busy": "ElevenLabs is busy right now. Please try again in a minute.",
   "too-long": "One part of the study is too long to read in one go.",
   "offline": "Neil’s voice only works on the website, not on this computer’s test copy.",
-  "network": "Couldn’t reach the internet. Check the connection and try again."
+  "network": "Couldn’t reach the internet. Check the connection and try again.",
+  "upload": "The recording was made but couldn’t be saved. Please press the button again (it won’t use credits again).",
+  "upload-not-allowed": "The website isn’t allowed to save the recording yet (Storage rules). Please tell Israel."
 };
 export function voiceMessage(err) {
   return MESSAGES[err && err.code] || "Something went wrong with Neil’s voice" +
@@ -146,5 +153,40 @@ export async function makeAudio(reading, onProgress) {
     blockTimes,
     fingerprint: p.fingerprint,
     chars: p.cost
+  };
+}
+
+// Sube el audio a Firebase Storage y regresa lo que se guarda en el estudio.
+// Cada grabación tiene su propio nombre (la huella del texto): así ningún celular
+// se queda con una copia vieja guardada. La grabación anterior se borra.
+export async function saveAudio(readingId, result, oldPath) {
+  const path = "audio/" + readingId + "/" + result.fingerprint + ".mp3";
+  const file = ref(storage, path);
+  try {
+    await uploadBytes(file, result.blob, {
+      contentType: "audio/mpeg",
+      cacheControl: "public, max-age=31536000" // nunca cambia: se puede guardar un año
+    });
+  } catch (e) {
+    console.error(e);
+    throw { code: e && e.code === "storage/unauthorized" ? "upload-not-allowed" : "upload" };
+  }
+  let url;
+  try {
+    url = await getDownloadURL(file);
+  } catch (e) {
+    console.error(e);
+    throw { code: "upload" };
+  }
+  if (oldPath && oldPath !== path) {
+    deleteObject(ref(storage, oldPath)).catch(() => {}); // si falla, solo queda un archivo de más
+  }
+  return {
+    url,
+    path,
+    duration: result.duration,
+    blockTimes: result.blockTimes,
+    fingerprint: result.fingerprint,
+    chars: result.chars
   };
 }

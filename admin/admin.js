@@ -24,7 +24,7 @@ import {
 import { planSlides, upcomingChanges, upcomingVerses, verseList, safeLink } from "../assets/ribbon.js";
 import { VERSES } from "../assets/verses.js";
 import { sectionIcon } from "../assets/sections.js";
-import { plan as voicePlan, getCredits, makeAudio, voiceMessage } from "./voice.js";
+import { plan as voicePlan, getCredits, makeAudio, saveAudio, voiceMessage } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -630,7 +630,7 @@ window.addEventListener("scroll", closePop, true);
 function newStudy() {
   return { id: null, category: "", title: "", subtitle: "", book: "", passage: "",
            bodyHtml: "", words: 0, sourceName: "", status: "draft", date: todayIso(),
-           publishAt: null, warnings: [], author: NEIL, image: "" };
+           publishAt: null, warnings: [], author: NEIL, image: "", audio: null };
 }
 
 function startNew() {
@@ -779,7 +779,8 @@ function loadStudy(id, r) {
             passage: r.passage || "", bodyHtml: r.bodyHtml, words: r.words || 0,
             sourceName: r.sourceName || "", status: r.status, date: tsToIso(r.publishAt),
             publishAt: r.publishAt || null, warnings: [],
-            author: typeof r.author === "string" ? r.author : NEIL, image: r.image || "" };
+            author: typeof r.author === "string" ? r.author : NEIL, image: r.image || "",
+            audio: r.audio || null }; // la voz de Neil guardada (ver "La voz de Neil")
   savedSnapshot = snapshot(study);
 }
 
@@ -947,13 +948,15 @@ function refreshPreview(now) {
   }, now ? 0 : 700);
 }
 
-/* ---------- La voz de Neil (prueba) ----------
-   Arma el audio del estudio con ElevenLabs y lo deja escuchar aquí mismo.
-   Todavía NO se guarda (falta Firebase Storage). Si el texto no ha cambiado,
-   se vuelve a escuchar sin gastar créditos. Ver admin/voice.js. */
-let voiceResult = null;   // el último audio armado: { fingerprint, url, blockTimes, ... }
+/* ---------- La voz de Neil ----------
+   "Record in Neil's voice" arma el audio con ElevenLabs, lo sube a Firebase Storage
+   y lo guarda en el estudio (campo `audio`). La página de lectura lo toca con el
+   botón Listen mientras el texto siga igual (lo sabe por la "huella" del texto).
+   Si Neil cambia el texto, aquí se le avisa que lo grabe otra vez; mientras tanto
+   el sitio usa la voz de la computadora. Ver admin/voice.js. */
 let voiceBusy = false;
 let voiceCredits = null;  // { left, limit, resetsAt } o { error }
+let voiceUnsaved = null;  // una grabación que no se pudo subir: { studyId, result } (para no volver a gastar)
 
 function readingForVoice() {
   return { title: study.title || "Untitled study", subtitle: study.subtitle, bodyHtml: study.bodyHtml };
@@ -961,16 +964,33 @@ function readingForVoice() {
 
 async function paintVoice(fetchCredits) {
   if (!study || voiceBusy) return;
-  const info = $("voiceInfo"), btn = $("voiceBtn");
+  const info = $("voiceInfo"), btn = $("voiceBtn"), player = $("voiceAudio");
   if (fetchCredits) {
     try { voiceCredits = await getCredits(); }
     catch (err) { voiceCredits = { error: err }; }
     if (!study || voiceBusy) return;
   }
   const p = voicePlan(readingForVoice());
-  const ready = !!voiceResult && voiceResult.fingerprint === p.fingerprint;
-  $("voiceAudio").hidden = !ready;
-  btn.hidden = ready;
+  const saved = study.audio && study.audio.url ? study.audio : null;
+  const upToDate = !!saved && saved.fingerprint === p.fingerprint;
+
+  // El reproductor: la grabación guardada (aunque sea de un texto anterior)
+  if (saved) {
+    if (player.getAttribute("src") !== saved.url) player.src = saved.url;
+    player.hidden = false;
+  } else {
+    player.pause();
+    player.removeAttribute("src");
+    player.hidden = true;
+  }
+
+  if (upToDate) {
+    info.textContent = "✓ Done. On the website, the Listen button plays this study in Neil’s voice.";
+    btn.hidden = true;
+    return;
+  }
+  btn.hidden = false;
+  btn.textContent = saved ? "Record it again" : "Record in Neil’s voice";
 
   // Si la llave solo no puede VER los créditos, la voz sí funciona: se sigue sin saber cuántos quedan
   if (voiceCredits && voiceCredits.error && voiceCredits.error.code === "key-permissions") voiceCredits = null;
@@ -979,25 +999,33 @@ async function paintVoice(fetchCredits) {
     btn.disabled = true;
     return;
   }
-  if (ready) {
-    info.textContent = "Ready: press play. Listening again doesn’t use credits.";
+
+  // Se graba lo que está guardado: primero guardar
+  if (!study.id || isDirty()) {
+    info.textContent = saved
+      ? "The text changed since it was recorded. Save your changes first, then record it again."
+      : "Save the study first (step 6). Then you can record it in Neil’s voice.";
+    btn.disabled = true;
     return;
   }
+
+  const pending = !!voiceUnsaved && voiceUnsaved.studyId === study.id && voiceUnsaved.result.fingerprint === p.fingerprint;
   const left = voiceCredits ? voiceCredits.left : null;
-  const enough = left == null || left >= p.cost;
+  const enough = pending || left == null || left >= p.cost;
   const resets = voiceCredits && voiceCredits.resetsAt
     ? " (more on " + new Date(voiceCredits.resetsAt).toLocaleDateString("en-US", { month: "long", day: "numeric" }) + ")" : "";
-  info.textContent = "Reads the study as it is now (about " + Math.max(1, Math.round(p.words / 150)) + " min). " +
-    "Uses about " + p.cost.toLocaleString("en-US") + " voice credits" +
+  info.textContent =
+    (saved ? "The text changed since it was recorded. Until you record it again, the website reads it with the computer’s voice. "
+           : "Not recorded yet: the website reads it with the computer’s voice. ") +
+    "Recording takes about a minute and uses about " + p.cost.toLocaleString("en-US") + " voice credits" +
     (left != null ? "; " + left.toLocaleString("en-US") + " left this month" + resets : "") + "." +
-    (voiceResult ? " The text changed since the last time." : "") +
     (enough ? "" : " Not enough credits for this study.");
-  btn.textContent = voiceResult ? "Make it again with the changes" : "Hear it in Neil’s voice";
   btn.disabled = !enough;
 }
 
 $("voiceBtn").addEventListener("click", async () => {
-  if (voiceBusy || !study) return;
+  if (voiceBusy || !study || !study.id || isDirty()) return;
+  const id = study.id;
   voiceBusy = true;
   $("voiceBtn").disabled = true;
   $("voiceError").hidden = true;
@@ -1006,16 +1034,29 @@ $("voiceBtn").addEventListener("click", async () => {
   $("voiceProgressText").textContent = "Recording in Neil’s voice… this takes about a minute.";
   let problem = null;
   try {
-    const result = await makeAudio(readingForVoice(), (done, total) => {
-      $("voiceBar").style.width = Math.round((done / total) * 100) + "%";
-      $("voiceProgressText").textContent = "Recording in Neil’s voice… part " + done + " of " + total;
+    // Si ya se grabó este mismo texto pero no se pudo subir, se reusa (no gasta otra vez)
+    const fp = voicePlan(readingForVoice()).fingerprint;
+    let result = voiceUnsaved && voiceUnsaved.studyId === id && voiceUnsaved.result.fingerprint === fp
+      ? voiceUnsaved.result : null;
+    if (!result) {
+      result = await makeAudio(readingForVoice(), (done, total) => {
+        $("voiceBar").style.width = Math.round((done / total) * 100) + "%";
+        $("voiceProgressText").textContent = "Recording in Neil’s voice… part " + done + " of " + total;
+      });
+      voiceUnsaved = { studyId: id, result };
+    }
+    $("voiceProgressText").textContent = "Saving it on the website…";
+    const audio = await saveAudio(id, result, study.audio && study.audio.path);
+    await updateDoc(doc(db, "readings", id), {
+      audio: Object.assign({}, audio, { recordedAt: serverTimestamp() }),
+      updatedAt: serverTimestamp(), updatedBy: user.uid
     });
-    if (voiceResult && voiceResult.url) URL.revokeObjectURL(voiceResult.url);
-    result.url = URL.createObjectURL(result.blob);
-    voiceResult = result;
-    $("voiceAudio").src = result.url;
+    voiceUnsaved = null;
+    if (study && study.id === id) study.audio = audio;
+    refreshPreview(true); // la vista previa también usa la voz nueva
   } catch (err) {
-    problem = err;
+    console.error(err);
+    problem = err && err.code ? err : { code: "upload" };
   }
   voiceBusy = false;
   $("voiceProgress").hidden = true;
@@ -1023,15 +1064,13 @@ $("voiceBtn").addEventListener("click", async () => {
   if (problem) {
     $("voiceError").textContent = voiceMessage(problem);
     $("voiceError").hidden = false;
-  } else {
-    $("voiceAudio").play().catch(() => {});
+  } else if (study) {
+    toast("Done! “" + study.title + "” can now be heard in Neil’s voice.");
   }
 });
 
-// Al abrir otro estudio, el audio anterior ya no sirve
+// Al abrir otro estudio: parar el reproductor y quitar avisos viejos
 function resetVoice() {
-  if (voiceResult && voiceResult.url) URL.revokeObjectURL(voiceResult.url);
-  voiceResult = null;
   $("voiceAudio").pause();
   $("voiceAudio").removeAttribute("src");
   $("voiceError").hidden = true;
@@ -1050,7 +1089,8 @@ window.addEventListener("message", (e) => {
       publishedAt: study.date,
       pdfUrl: null,
       bodyHtml: study.bodyHtml,
-      image: study.image || ""
+      image: study.image || "",
+      audio: study.audio || null // si el texto cambió, el lector usa la voz de la computadora
     }
   }, location.origin);
 });
@@ -1187,6 +1227,7 @@ async function withBusy(btn, fn) {
     editorProblem("It couldn’t be saved. Please check the internet connection and try again.");
   } finally {
     syncEditor();
+    paintVoice(); // ya guardado: se puede grabar la voz
   }
 }
 

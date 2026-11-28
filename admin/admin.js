@@ -984,8 +984,11 @@ async function paintVoice(fetchCredits) {
     player.hidden = true;
   }
 
-  if (upToDate) {
-    info.textContent = "✓ Done. On the website, the Listen button plays this study in Neil’s voice.";
+  // Grabaciones de antes del 2026-11-28 no traen tiempos por palabra (wordTimes):
+  // se oyen bien, pero el resaltado va menos exacto. Se ofrece regrabar (gasta créditos).
+  const oldRecording = upToDate && !saved.wordTimes;
+  if (upToDate && !oldRecording) {
+    info.textContent = "✓ Done. It’s already on the website (no need to save): the Listen button plays this study in Neil’s voice.";
     btn.hidden = true;
     return;
   }
@@ -1015,7 +1018,8 @@ async function paintVoice(fetchCredits) {
   const resets = voiceCredits && voiceCredits.resetsAt
     ? " (more on " + new Date(voiceCredits.resetsAt).toLocaleDateString("en-US", { month: "long", day: "numeric" }) + ")" : "";
   info.textContent =
-    (saved ? "The text changed since it was recorded. Until you record it again, the website reads it with the computer’s voice. "
+    (oldRecording ? "✓ It’s on the website. It was recorded before word-by-word highlighting existed: record it again if you want the highlighting to follow Neil exactly. "
+     : saved ? "The text changed since it was recorded. Until you record it again, the website reads it with the computer’s voice. "
            : "Not recorded yet: the website reads it with the computer’s voice. ") +
     "Recording takes about a minute and uses about " + p.cost.toLocaleString("en-US") + " voice credits" +
     (left != null ? "; " + left.toLocaleString("en-US") + " left this month" + resets : "") + "." +

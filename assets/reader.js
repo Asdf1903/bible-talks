@@ -655,12 +655,102 @@ window.BibleReader = { start: function (reading) {
     return (neil && isFinite(neil.duration) && neil.duration) || reading.audio.duration || neilTimes[bi] + 1;
   }
 
+  /* Tiempos por palabra (grabaciones hechas desde el 2026-11-28; audio.wordTimes).
+     El panel anotó en qué segundo empieza cada palabra DICHA. Pero lo dicho no es
+     idéntico a lo que se ve ("ROMANS 3v23" se dice "Romans chapter 3, verse 23"),
+     así que se emparejan en dos pasos:
+       1. Cada palabra dicha busca su igual entre las siguientes que se ven ("Romans" = "ROMANS").
+       2. Las que no encontraron pareja ("chapter 3, verse 23") se reparten entre las
+          palabras que se ven y quedaron sin pareja en ese hueco (aquí, "3v23").
+     Así el resaltado va palabra por palabra. */
+  var neilSpoken = null;   // el guion (SpokenText.script) del estudio, una sola vez
+  var neilWordCache = [];  // por bloque: { el, list: [{ t, from, to }] } o list = null
+  var neilWordMark = "";
+
+  function normWord(w) {
+    return w.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+  }
+
+  function neilWordsOf(bi, el, info) {
+    var c = neilWordCache[bi];
+    if (c && c.el === el) return c.list;
+    var list = null;
+    var times = (reading.audio.wordTimes || [])[bi];
+    if (times && info.map) {
+      if (!neilSpoken) neilSpoken = SpokenText.script(reading).blocks;
+      var said = (neilSpoken[bi] || "").split(/\s+/).filter(Boolean);
+      var secs = times.split(" ").map(Number);
+      var seen = [], re = /\S+/g, m;
+      while ((m = re.exec(info.map.text))) {
+        var n = normWord(m[0]);
+        if (n) seen.push({ from: m.index, to: m.index + m[0].length, n: n });
+      }
+      if (said.length && said.length === secs.length && seen.length) {
+        // Paso 1: parejas seguras (pair[k] = palabra que se ve, o -1)
+        var pair = [], j = 0, k, d;
+        for (k = 0; k < said.length; k++) {
+          var w = normWord(said[k]), hit = -1;
+          if (w) for (d = 0; d < 4 && j + d < seen.length; d++) {
+            if (seen[j + d].n === w) { hit = j + d; break; }
+          }
+          pair.push(hit);
+          if (hit >= 0) j = hit + 1;
+        }
+        // Paso 2: cada tramo sin pareja se reparte en el hueco entre sus vecinas
+        for (k = 0; k < said.length; k++) {
+          if (pair[k] >= 0) continue;
+          var a = k;
+          while (k + 1 < said.length && pair[k + 1] < 0) k++;
+          var prev = a > 0 ? pair[a - 1] : -1;
+          var next = k + 1 < said.length ? pair[k + 1] : seen.length;
+          var gap = next - prev - 1, len = k - a + 1;
+          for (d = 0; d < len; d++) {
+            pair[a + d] = gap > 0 ? prev + 1 + Math.floor(d * gap / len)
+                                  : (next < seen.length ? next : Math.max(prev, 0));
+          }
+        }
+        list = said.map(function (s, i) {
+          var v = seen[pair[i]];
+          return { t: secs[i], from: v.from, to: v.to };
+        });
+      }
+    }
+    neilWordCache[bi] = { el: el, list: list };
+    return list;
+  }
+
+  // Resalta oración + palabra a partir de la palabra que Neil está diciendo
+  function neilMarkWord(bi, el, info, wl, t) {
+    var k = 0;
+    while (k < wl.length - 1 && wl[k + 1].t <= t + 0.05) k++;
+    var w = wl[k], ui = 0;
+    while (ui < info.list.length - 1 && info.list[ui].to <= w.from) ui++;
+    var key = bi + ":" + ui;
+    if (key !== neilMark) {
+      neilMark = key;
+      neilWordMark = "";
+      current = { block: bi, unit: ui };
+      clearMarks();
+      var u = info.list[ui];
+      if (canHighlight) hlSentence.add(rangeFor(info.map, u.sFrom, u.sTo));
+      else el.classList.add("speaking");
+    }
+    var wkey = bi + ":" + w.from;
+    if (wkey === neilWordMark) return;
+    neilWordMark = wkey;
+    var r = rangeFor(info.map, w.from, w.to);
+    if (canHighlight) { hlWord.clear(); hlWord.add(r); }
+    showRange(r); // la página cambia justo en la palabra que pasa a la otra hoja
+  }
+
   function neilTick() {
     var t = neil.currentTime, bi = neilBlockAt(t);
     var el = blocks()[bi];
     if (!el) return;
     var info = unitsOf(el);
     if (!info.list.length) return;
+    var wl = neilWordsOf(bi, el, info);
+    if (wl) { neilMarkWord(bi, el, info, wl, t); return; }
     var ui = 0;
     if (info.map && info.list.length > 1) {
       var start = neilTimes[bi], end = neilEndOf(bi);
@@ -681,10 +771,25 @@ window.BibleReader = { start: function (reading) {
     if (bi >= neilTimes.length) return 0;
     var t = neilTimes[bi];
     if (bi === point.block && point.unit > 0) {
-      var info = unitsOf(blocks()[bi]), u = info.list[point.unit];
-      if (info.map && u) t += (u.from / info.map.text.length) * (neilEndOf(bi) - t);
+      var el = blocks()[bi], info = unitsOf(el), u = info.list[point.unit];
+      var wl = u ? neilWordsOf(bi, el, info) : null;
+      if (wl) {
+        for (var k = 0; k < wl.length; k++) if (wl[k].from >= u.from) return wl[k].t;
+      } else if (info.map && u) {
+        t += (u.from / info.map.text.length) * (neilEndOf(bi) - t);
+      }
     }
     return t;
+  }
+
+  // "timeupdate" avisa solo ~4 veces por segundo: muy lento para ir palabra por
+  // palabra. Mientras suena, se revisa en cada cuadro de la pantalla.
+  var neilFrame = 0;
+  function neilLoop() {
+    cancelAnimationFrame(neilFrame);
+    if (!neil || neil.paused) return;
+    neilTick();
+    neilFrame = requestAnimationFrame(neilLoop);
   }
 
   function neilSeek(t) {
@@ -700,11 +805,12 @@ window.BibleReader = { start: function (reading) {
     neil.addEventListener("timeupdate", neilTick);
     // Pausa o play desde afuera (pantalla bloqueada, audífonos): el botón se entera
     neil.addEventListener("play", function () { playing = true; paintListenButton(); });
+    neil.addEventListener("playing", neilLoop);
     neil.addEventListener("pause", function () { playing = false; paintListenButton(); });
     neil.addEventListener("ended", function () {
       playing = false;
       neilStarted = false;
-      neilMark = "";
+      neilMark = ""; neilWordMark = "";
       current = null;
       clearMarks();
       paintListenButton();
@@ -734,7 +840,7 @@ window.BibleReader = { start: function (reading) {
     // Pausa y play en el mismo lugar: solo seguir. Si cambió de página: desde lo que ve.
     if (!(neilStarted && from === current)) {
       neilSeek(neilTimeOf(from));
-      neilMark = "";
+      neilMark = ""; neilWordMark = "";
     }
     neilStarted = true;
     playing = true;

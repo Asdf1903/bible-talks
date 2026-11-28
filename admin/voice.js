@@ -111,14 +111,19 @@ async function durationOf(bytes, fallback) {
 
 // Arma el audio completo de un estudio.
 // onProgress(hechos, total) se llama después de cada pedazo.
-// Regresa { blob, duration, blockTimes, fingerprint, chars }
+// Regresa { blob, duration, blockTimes, wordTimes, fingerprint, chars }
 //   blockTimes[n] = segundo en que empieza el párrafo n (0 = portada) o null si no se lee
+//   wordTimes[n]  = segundos en que empieza cada palabra DICHA del párrafo n, separados
+//                   por espacio ("12.3 12.61 12.9"; "" si no se lee). Va como texto porque
+//                   Firestore no acepta listas dentro de listas. Con esto el lector sabe
+//                   qué palabra va diciendo Neil (y la resalta).
 export async function makeAudio(reading, onProgress) {
   const p = plan(reading);
   if (!p.parts.length) throw { code: "empty" };
 
   const pieces = [];
   const blockTimes = p.script.blocks.map(() => null);
+  const words = p.script.blocks.map(() => []);
   let offset = 0;
 
   for (let i = 0; i < p.parts.length; i++) {
@@ -141,6 +146,18 @@ export async function makeAudio(reading, onProgress) {
       blockTimes[s.block] = Math.round((offset + t) * 100) / 100;
     });
 
+    // Cada palabra del trozo: el segundo de su primera letra
+    part.pieces.forEach((pc) => {
+      const re = /\S+/g;
+      const txt = part.text.slice(pc.at, pc.at + pc.len);
+      let m;
+      while ((m = re.exec(txt))) {
+        const at = pc.at + m.index;
+        const t = starts[at] != null ? starts[at] : (at / part.text.length) * duration;
+        words[pc.block].push((Math.round((offset + t) * 100) / 100).toString());
+      }
+    });
+
     pieces.push(bytes);
     offset += duration;
     if (onProgress) onProgress(i + 1, p.parts.length);
@@ -151,6 +168,7 @@ export async function makeAudio(reading, onProgress) {
     blob: new Blob(pieces, { type: "audio/mpeg" }),
     duration: Math.round(offset * 10) / 10,
     blockTimes,
+    wordTimes: words.map((w) => w.join(" ")),
     fingerprint: p.fingerprint,
     chars: p.cost
   };
@@ -186,6 +204,7 @@ export async function saveAudio(readingId, result, oldPath) {
     path,
     duration: result.duration,
     blockTimes: result.blockTimes,
+    wordTimes: result.wordTimes,
     fingerprint: result.fingerprint,
     chars: result.chars
   };

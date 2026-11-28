@@ -174,11 +174,14 @@
 
   // Parte el guion en pedazos de máximo `max` letras, sin cortar párrafos
   // (un párrafo enorme sí se parte, en un fin de oración).
-  // Cada pedazo: { text, starts: [{ block, at }] } → "el párrafo N empieza en la letra X"
+  // Cada pedazo: { text, starts: [{ block, at }], pieces: [{ block, at, len }] }
+  //   starts → "el párrafo N empieza en la letra X" (solo donde empieza el párrafo)
+  //   pieces → cada trozo de párrafo que va en este pedazo (un párrafo enorme puede
+  //            quedar repartido en dos pedazos); sirve para los tiempos por palabra
   function chunks(scr, max) {
     max = max || 2000;
     var out = [], cur = null;
-    function open() { cur = { text: "", starts: [] }; out.push(cur); }
+    function open() { cur = { text: "", starts: [], pieces: [] }; out.push(cur); }
     scr.blocks.forEach(function (b, i) {
       if (!b) return;
       var pieces = [b];
@@ -198,6 +201,7 @@
         if (!cur || cur.text.length + sep.length + p.length > max) open();
         if (cur.text) cur.text += sep;
         if (k === 0) cur.starts.push({ block: i, at: cur.text.length });
+        cur.pieces.push({ block: i, at: cur.text.length, len: p.length });
         cur.text += p;
       });
     });

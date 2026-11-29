@@ -1758,3 +1758,63 @@ textarea {
 .img-avoid {
   margin-top: 4px;
 }
+
+/* ---------- Idiomas (tarjeta "Languages" del editor) ---------- */
+.lang-card .field {
+  margin-bottom: 10px;
+}
+.lang-list {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 12px;
+}
+.lang-list:empty {
+  display: none;
+}
+.lang-row {
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+.lang-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.lang-pick {
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.lang-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.link-btn.danger {
+  color: var(--red);
+  margin-left: auto;
+}
+.lang-card p {
+  margin: 10px 0 0;
+}
+
+/* Voz: un botón por idioma arriba de la tarjeta */
+.voice-langs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  margin: 2px 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.voice-langs[hidden] {
+  display: none;
+}

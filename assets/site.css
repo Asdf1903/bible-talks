@@ -835,6 +835,14 @@ a.slide:hover .slide-title {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Los idiomas del estudio, si Neil lo tradujo: "EN · FR · ES" */
+.study-langs {
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
+}
 @media (max-width: 560px) {
   .study-row { padding: 16px 6px; }
   .study-title { font-size: 1.08rem; }

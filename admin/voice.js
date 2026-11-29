@@ -177,8 +177,9 @@ export async function makeAudio(reading, onProgress) {
 // Sube el audio a Firebase Storage y regresa lo que se guarda en el estudio.
 // Cada grabación tiene su propio nombre (la huella del texto): así ningún celular
 // se queda con una copia vieja guardada. La grabación anterior se borra.
-export async function saveAudio(readingId, result, oldPath) {
-  const path = "audio/" + readingId + "/" + result.fingerprint + ".mp3";
+// lang: "" para el original; "fr", "es"… para una traducción (audio/{id}/fr-{huella}.mp3)
+export async function saveAudio(readingId, result, oldPath, lang) {
+  const path = "audio/" + readingId + "/" + (lang ? lang + "-" : "") + result.fingerprint + ".mp3";
   const file = ref(storage, path);
   try {
     await uploadBytes(file, result.blob, {

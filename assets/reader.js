@@ -52,6 +52,11 @@ window.BibleReader = { start: function (reading) {
   // Vista previa del panel (reading.html?preview=1): siempre abre en la página 1
   // y no recuerda dónde se quedó (si no, cada estudio nuevo abría donde se quedó el anterior).
   var isPreview = /[?&]preview=/.test(location.search);
+  // Dónde se quedó, guardado por estudio Y por idioma (las páginas no coinciden entre idiomas)
+  var posKey = "bt-pos-" + reading.id + (reading.lang && reading.original === false ? "-" + reading.lang : "");
+  // Árabe (y otros de derecha a izquierda): por ahora se lee con scroll, no en páginas,
+  // porque el modo libro pasa las hojas de izquierda a derecha. Ver BITACORA (punto 7).
+  var isRtl = reading.dir === "rtl";
 
   function render() {
     var category = CATEGORIES[reading.category] || "";
@@ -63,6 +68,9 @@ window.BibleReader = { start: function (reading) {
       ? '<figure class="reading-picture"><img src="' + escapeHtml(reading.image) + '" alt=""></figure>' : "";
 
     document.title = reading.title + " · Bible Talks";
+    // El idioma del texto: así el navegador parte bien las palabras y elige bien las letras
+    if (reading.lang) pagesEl.lang = reading.lang;
+    pagesEl.dir = isRtl ? "rtl" : "ltr";
     $("backLabel").textContent = category || "Back";
     $("backLink").href = "index.html#" + reading.category;
 
@@ -157,7 +165,7 @@ window.BibleReader = { start: function (reading) {
   viewport.addEventListener("scroll", function () {
     if (!scrollMode) return;
     updateScrollProgress();
-    if (!isPreview) save("bt-pos-" + reading.id, String(firstBlockInView()));
+    if (!isPreview) save(posKey, String(firstBlockInView()));
   }, { passive: true });
 
   // ¿En qué página (0, 1, 2...) cae este elemento?
@@ -208,6 +216,13 @@ window.BibleReader = { start: function (reading) {
     var width = viewport.clientWidth;
     var height = viewport.clientHeight;
     if (!width || !height) return; // la página aún no tiene tamaño
+    if (isRtl) {
+      // Derecha a izquierda: scroll normal (ver arriba, isRtl)
+      setScrollMode(true);
+      var br = blocks()[keepBlock];
+      if (br && keepBlock > 0) br.scrollIntoView({ block: "start" });
+      return;
+    }
     perView = window.innerWidth >= 900 ? 2 : 1; // igual que el @media de reader.css
     var gap = perView === 2 ? 112 : 44;
 
@@ -261,7 +276,7 @@ window.BibleReader = { start: function (reading) {
     nextBtn.disabled = view >= totalViews - 1;
     progressFill.style.width = ((view + 1) / totalViews * 100) + "%";
 
-    if (!isPreview) save("bt-pos-" + reading.id, String(firstBlockInView()));
+    if (!isPreview) save(posKey, String(firstBlockInView()));
   }
 
   function next() { goTo(view + 1); }
@@ -315,6 +330,7 @@ window.BibleReader = { start: function (reading) {
   // Toque o click en el borde izquierdo / derecho de la página
   viewport.addEventListener("click", function (e) {
     if (scrollMode || e.target.closest("a, button")) return;
+    if (!aaPanel.hidden || !langMenu.hidden) return; // ese toque solo cierra el panelito
     if (window.getSelection && String(window.getSelection())) return; // está seleccionando texto
     var r = viewport.getBoundingClientRect();
     var x = (e.clientX - r.left) / r.width;
@@ -351,9 +367,9 @@ window.BibleReader = { start: function (reading) {
     return t ? t === "dark" : systemDark.matches;
   }
 
+  // El botón está en el panelito "Aa": ícono + lo que hace al tocarlo
   function paintThemeButton() {
-    themeBtn.innerHTML = isDark() ? ICON_SUN : ICON_MOON;
-    themeBtn.setAttribute("aria-label", isDark() ? "Day mode" : "Night mode");
+    themeBtn.innerHTML = (isDark() ? ICON_SUN : ICON_MOON) + (isDark() ? "Day mode" : "Night mode");
   }
 
   themeBtn.addEventListener("click", function () {
@@ -363,6 +379,63 @@ window.BibleReader = { start: function (reading) {
     paintThemeButton();
   });
   systemDark.addEventListener("change", paintThemeButton);
+
+  /* ---------- 5b. Panelito "Aa" y menú de idioma ----------
+     A la vista solo quedan idioma, "Aa" y Listen. "Aa" abre un panelito con
+     tamaño de letra, modo nocturno, compartir y QR (como Kindle / Apple Books).
+     Se cierra al tocar afuera o con Escape. */
+  var aaBtn = $("aaBtn"), aaPanel = $("aaPanel");
+  var langBtn = $("langBtn"), langMenu = $("langMenu");
+
+  function closePanels(except) {
+    [[aaBtn, aaPanel], [langBtn, langMenu]].forEach(function (p) {
+      if (p[1] === except) return;
+      p[1].hidden = true;
+      p[0].setAttribute("aria-expanded", "false");
+    });
+  }
+  function togglePanel(btn, panel) {
+    var open = panel.hidden;
+    closePanels(panel);
+    panel.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  }
+  aaBtn.addEventListener("click", function (e) { e.stopPropagation(); togglePanel(aaBtn, aaPanel); });
+  langBtn.addEventListener("click", function (e) { e.stopPropagation(); togglePanel(langBtn, langMenu); });
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest(".pop-panel")) closePanels();
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closePanels(); });
+  // Compartir y QR abren su propia ventana: el panelito se cierra
+  $("shareBtn").addEventListener("click", function () { closePanels(); });
+  $("qrBtn").addEventListener("click", function () { closePanels(); });
+
+  // Idiomas: reading.langs = [{ code, name }] (solo si hay más de uno; lo arma reading-loader.js)
+  var langs = reading.langs || [];
+  if (langs.length > 1) {
+    langBtn.hidden = false;
+    $("langCode").textContent = String(reading.lang || "").toUpperCase();
+    langBtn.setAttribute("aria-label", "Language: " + (langs.filter(function (l) {
+      return l.code === reading.lang; })[0] || {}).name + ". Choose another language");
+    langs.forEach(function (l) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "aa-item" + (l.code === reading.lang ? " on" : "");
+      b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", String(l.code === reading.lang));
+      b.lang = l.code;
+      b.textContent = l.name;
+      b.addEventListener("click", function () {
+        closePanels();
+        if (l.code === reading.lang || !window.BibleReader.onLang) return;
+        stopAll();
+        // Abrir el otro idioma más o menos en el mismo lugar (los párrafos casi coinciden)
+        try { sessionStorage.setItem("bt-switch-pos", String(firstBlockInView() / Math.max(1, blocks().length))); } catch (err) {}
+        window.BibleReader.onLang(l.code);
+      });
+      langMenu.appendChild(b);
+    });
+  }
 
   /* ---------- 6. Escuchar ---------- */
   // Usa la voz que ya trae el celular o la computadora (gratis).
@@ -397,14 +470,18 @@ window.BibleReader = { start: function (reading) {
     listenBtn.setAttribute("aria-label", playing ? "Pause reading" : "Listen to this reading");
   }
 
-  // Escoge la voz en inglés que suene más natural
+  // Escoge la voz del idioma del estudio que suene más natural
+  // (un estudio en francés, con una voz francesa)
+  var readLang = (reading.lang || "en").toLowerCase();
   function pickVoice() {
     if (!synth) return;
-    var english = synth.getVoices().filter(function (v) { return /^en/i.test(v.lang); });
-    var preferred = /natural|neural|google|samantha|daniel|karen|moira|serena|aria|jenny|guy/i;
-    voice = english.filter(function (v) { return preferred.test(v.name); })[0] ||
-            english.filter(function (v) { return v.localService; })[0] ||
-            english[0] || null;
+    var mine = synth.getVoices().filter(function (v) {
+      return String(v.lang).toLowerCase().replace("_", "-").split("-")[0] === readLang;
+    });
+    var preferred = /natural|neural|google|samantha|daniel|karen|moira|serena|aria|jenny|guy|thomas|amelie|monica|paulina|maged/i;
+    voice = mine.filter(function (v) { return preferred.test(v.name); })[0] ||
+            mine.filter(function (v) { return v.localService; })[0] ||
+            mine[0] || null;
   }
 
   // --- El texto de un párrafo como una sola tira, sabiendo de qué nodo sale cada letra ---
@@ -561,7 +638,7 @@ window.BibleReader = { start: function (reading) {
     markUnit(el, info, unit);
 
     var u = new SpeechSynthesisUtterance(unit.text);
-    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "en-US"; }
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = readLang === "en" ? "en-US" : readLang; }
     u.rate = 0.92; // un poco más pausado que lo normal
     u.onboundary = function (e) {
       if (mySession !== session || !info.map || (e.name && e.name !== "word")) return;
@@ -862,7 +939,8 @@ window.BibleReader = { start: function (reading) {
     if (playing) { if (useNeil) neilStop(); else stopListening(); return; }
     if (useNeil) neilStart(); else if (canSpeak) startListening();
   });
-  window.addEventListener("pagehide", function () { if (useNeil) neilStop(); else stopListening(); });
+  function stopAll() { if (useNeil) neilStop(); else stopListening(); }
+  window.addEventListener("pagehide", stopAll);
 
   /* ---------- 7. Arrancar ---------- */
 
@@ -872,7 +950,15 @@ window.BibleReader = { start: function (reading) {
   useNeil = neilAudioOk();
   listenBtn.hidden = !useNeil && !canSpeak; // sin voz de Neil ni del navegador: no hay botón
 
-  var savedBlock = isPreview ? 0 : (parseInt(load("bt-pos-" + reading.id, "0"), 10) || 0);
+  var savedBlock = isPreview ? 0 : (parseInt(load(posKey, "0"), 10) || 0);
+  // Recién cambió de idioma: abrir más o menos donde iba en el otro idioma
+  try {
+    var switchPos = sessionStorage.getItem("bt-switch-pos");
+    if (switchPos !== null) {
+      sessionStorage.removeItem("bt-switch-pos");
+      savedBlock = Math.round(parseFloat(switchPos) * blocks().length) || 0;
+    }
+  } catch (e) {}
   pagesEl.style.setProperty("--read-size", SIZES[sizeIndex] + "px");
   $("fontDown").disabled = sizeIndex === 0;
   $("fontUp").disabled = sizeIndex === SIZES.length - 1;

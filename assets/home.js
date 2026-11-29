@@ -17,6 +17,7 @@ import { getDoc, doc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-
 import { SECTIONS, sectionName, sectionIcon } from "./sections.js";
 import { planSlides } from "./ribbon.js";
 import { getPublished, readingLink, readTime } from "./studies.js";
+import { studyLangs, inLang, pickLang, langNative } from "./langs.js";
 
 const SLIDE_SECONDS = 6; // cada cuánto cambia la cinta sola
 const VERSE_IMAGE = "assets/img/hero-bible.webp";
@@ -172,7 +173,7 @@ function paintRecent(items) {
   const list = $("recent");
   list.innerHTML = "";
   items.forEach((item) => {
-    const r = item.data;
+    const r = Object.assign({}, item.data, inLang(item.data, pickLang(item.data)));
     const a = el("a", "recent-item");
     a.href = readingLink(item.id);
     a.append(el("span", "label", sectionName(r.category)), el("h3", null, r.title),
@@ -208,8 +209,12 @@ let allStudies = null; // null = todavía cargando
 //   NEW  Title of the study ·········· 5 min
 //   Subtítulo en cursiva (máx. 2 renglones)
 const NEW_DAYS = 14; // "New" mientras tenga menos de 2 semanas
+// Si Neil lo tradujo: el título sale en el idioma de quien visita (assets/langs.js)
+// y abajo, chiquito, los idiomas que tiene: "EN · FR · ES". Un solo renglón por estudio.
 function studyRow(item) {
-  const r = item.data;
+  const full = item.data;
+  const langs = studyLangs(full);
+  const r = Object.assign({}, full, inLang(full, pickLang(full)));
   const li = el("li");
   const a = el("a", "study-row");
   a.href = readingLink(item.id);
@@ -219,13 +224,23 @@ function studyRow(item) {
 
   const line = el("span", "study-line");
   const title = el("span", "study-title");
+  title.lang = r.lang;
   const when = r.publishAt && r.publishAt.toDate ? r.publishAt.toDate() : null;
   if (when && Date.now() - when.getTime() < NEW_DAYS * 864e5) title.append(el("span", "study-new", "New"));
   title.append(document.createTextNode(r.title || ""));
   line.append(title, el("span", "study-dots"), el("span", "study-time", readTime(r).replace(" read", "")));
   a.append(line);
 
-  if (r.subtitle) a.append(el("span", "study-sub", r.subtitle));
+  if (r.subtitle) {
+    const sub = el("span", "study-sub", r.subtitle);
+    sub.lang = r.lang;
+    a.append(sub);
+  }
+  if (langs.length > 1) {
+    const tags = el("span", "study-langs", langs.map((c) => c.toUpperCase()).join(" · "));
+    tags.title = langs.map(langNative).join(" · ");
+    a.append(tags);
+  }
   li.append(a);
   return li;
 }

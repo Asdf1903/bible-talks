@@ -115,15 +115,42 @@
     });
   }
 
-  // Limpia un pedazo de texto ya sin HTML
-  function clean(text) {
+  /* Otros idiomas (las traducciones de Neil). Los nombres de los libros cambian
+     ("Romains", "Romanos"), así que no se buscan: solo se convierte la forma que usa
+     Neil, número + "v" + número ("Romains 3v23" → "Romains chapitre 3, verset 23").
+     "3:16" se deja igual (ElevenLabs lo lee bien en cada idioma).
+     [capítulo, versículo, versículos, "a" de un rango, "y"]
+     PENDIENTE: revisarlo con un Word real de cada idioma (BITACORA, punto 6). */
+  var WORDS = {
+    fr: ["chapitre", "verset", "versets", "à", "et"],
+    es: ["capítulo", "versículo", "versículos", "al", "y"],
+    pt: ["capítulo", "versículo", "versículos", "a", "e"],
+    it: ["capitolo", "versetto", "versetti", "al", "e"],
+    de: ["Kapitel", "Vers", "Verse", "bis", "und"],
+    nl: ["hoofdstuk", "vers", "verzen", "tot", "en"]
+  };
+  function refsOther(text, w) {
+    return text.replace(/\b(\d{1,3})\s?v\s?(\d{1,3})(?:\s?[-–—]\s?(\d{1,3}))?(?![\d:])/g,
+      function (all, ch, v1, v2) {
+        return w[0] + " " + ch + ", " + (v2 ? w[2] + " " + v1 + " " + w[3] + " " + v2 : w[1] + " " + v1);
+      });
+  }
+
+  // Limpia un pedazo de texto ya sin HTML. lang = idioma del texto ("en" si no se dice).
+  // Las reglas de citas en inglés solo se usan en inglés (si no, saldría
+  // "Romans chapter 3" en inglés a media lectura en francés).
+  function clean(text, lang) {
+    var english = !lang || lang === "en";
+    var w = WORDS[lang];
     var t = String(text || "").replace(/ /g, " ");
     t = t.replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, "");     // direcciones web
     t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "");        // correos
-    t = refs(t);
+    if (english) t = refs(t);
+    else if (w) t = refsOther(t, w);
     t = greek(t);
     t = t.replace(/[*†‡§¶]+/g, "");                          // marcas de notas
-    t = t.replace(/\s&\s/g, " and ");
+    if (english) t = t.replace(/\s&\s/g, " and ");
+    else if (w) t = t.replace(/\s&\s/g, " " + w[4] + " ");
     t = t.replace(/^\s*[-–•·]\s+/, "");                      // guion de lista al inicio
     t = t.replace(/\(\s*\)/g, "");                           // paréntesis que quedaron vacíos
     t = t.replace(/\s+([,.;:!?])/g, "$1");
@@ -164,9 +191,10 @@
   function script(reading, domParser) {
     var parser = domParser || new root.DOMParser();
     var doc = parser.parseFromString('<div class="body">' + (reading.bodyHtml || "") + "</div>", "text/html");
-    var list = [clean(titleText(reading))];
+    var lang = reading.lang || "en";
+    var list = [clean(titleText(reading), lang)];
     Array.prototype.forEach.call(doc.querySelectorAll(BLOCKS), function (el) {
-      list.push(clean(textOf(el)));
+      list.push(clean(textOf(el), lang));
     });
     var chars = list.reduce(function (n, b) { return n + b.length; }, 0);
     return { blocks: list, chars: chars };

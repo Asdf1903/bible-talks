@@ -107,12 +107,94 @@ body.reader {
   }
 }
 
-/* En celulares, el botón de escuchar muestra solo el ícono (▶ en el botón azul):
-   así caben también los botones de QR y compartir */
-@media (max-width: 440px) {
+/* Celulares muy angostos: el botón de escuchar muestra solo el ícono (▶ en el botón azul)
+   para que quepan idioma y "Aa" */
+@media (max-width: 359px) {
   .listen-label {
     display: none;
   }
+}
+
+/* ---------- Panelito "Aa" y menú de idioma ----------
+   Se abren debajo de su botón, pegados a la derecha (como Kindle / Apple Books). */
+.lang-wrap,
+.aa-wrap {
+  position: relative;
+}
+.aa-btn {
+  font-family: var(--font-body);
+  font-size: 19px;
+  letter-spacing: 0.02em;
+}
+.lang-btn {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+.lang-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.pop-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  min-width: 230px;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.pop-panel[hidden] {
+  display: none;
+}
+.aa-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px 8px 10px;
+  color: var(--ink);
+  font-size: 16px;
+}
+.aa-pair {
+  display: inline-flex;
+  gap: 6px;
+}
+.aa-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  text-align: start;
+  cursor: pointer;
+}
+.aa-item:hover,
+.aa-item:focus-visible {
+  background: var(--rule);
+}
+.aa-item svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+/* El idioma que se está leyendo: con palomita */
+.lang-menu .aa-item.on {
+  font-weight: 700;
+}
+.lang-menu .aa-item.on::after {
+  content: "✓";
+  margin-inline-start: auto;
+  color: var(--accent);
 }
 /* Celulares muy chicos (320-350 px): botones un poco más angostos */
 @media (max-width: 350px) {
@@ -241,6 +323,22 @@ body.reader {
   line-height: 0.85;
   padding: 0.06em 0.1em 0 0;
   color: var(--accent);
+}
+/* Árabe (derecha a izquierda): sin letra capital. Separar la primera letra
+   rompe la escritura cursiva del árabe, y además quedaría del lado equivocado. */
+.pages[dir="rtl"] .body > p:first-child::first-letter,
+.pages[dir="rtl"] .body > .reading-picture + p::first-letter {
+  float: none;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  padding: 0;
+  color: inherit;
+}
+/* La foto, del otro lado */
+.pages[dir="rtl"] .reading-picture {
+  float: left;
+  margin: 0.25em 1em 0.7em 0;
 }
 
 /* Imágenes de Neil: en una esquina, con el texto alrededor */

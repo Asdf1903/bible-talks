@@ -489,11 +489,30 @@
               </div>
             </div>
 
+            <!-- Idiomas: el original y las traducciones que Neil hace él mismo.
+                 Un Word por idioma; en el sitio, un botón cambia de idioma (texto y voz).
+                 Lógica en admin.js ("Idiomas") y assets/langs.js. -->
+            <div class="card lang-card" id="langCard">
+              <h2 class="voice-title">Languages <em class="optional">(optional)</em></h2>
+              <label class="field lang-orig">
+                <span>This Word document is in</span>
+                <select id="origLangInput"></select>
+              </label>
+              <div class="lang-list" id="langList"></div>
+              <button class="btn small" id="addLangBtn" type="button">+ Add a translation</button>
+              <input type="file" id="langFile" accept=".docx" hidden>
+              <p class="small muted" id="langHelp">Did you translate this study? Add the Word document of each translation here.
+                Visitors can switch language with a button on the study.</p>
+              <p class="error small" id="langError" hidden></p>
+            </div>
+
             <!-- La voz de Neil (ElevenLabs): graba el estudio, lo guarda en Firebase Storage
                  y el botón Listen del sitio lo toca. La lógica está en admin/voice.js
                  y en admin.js ("La voz de Neil"). -->
             <div class="card voice-card" id="voiceCard">
               <h2 class="voice-title">Neil’s voice</h2>
+              <!-- Un botón por idioma (solo si hay traducciones): cada idioma se graba aparte -->
+              <div class="voice-langs" id="voiceLangs" role="group" aria-label="Language to record" hidden></div>
               <p class="small muted" id="voiceInfo">Checking…</p>
               <button class="btn" id="voiceBtn" type="button" disabled>Record in Neil’s voice</button>
               <div class="voice-progress" id="voiceProgress" hidden>

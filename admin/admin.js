@@ -25,6 +25,7 @@ import { planSlides, upcomingChanges, upcomingVerses, verseList, safeLink } from
 import { VERSES } from "../assets/verses.js";
 import { sectionIcon } from "../assets/sections.js";
 import { plan as voicePlan, getCredits, makeAudio, saveAudio, voiceMessage } from "./voice.js";
+import { LANGS, langName, guessLang, studyLangs } from "../assets/langs.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -386,7 +387,9 @@ function fileRow(item) {
     '<button class="icon-btn" aria-label="More actions" aria-haspopup="menu">' + KEBAB + "</button>";
   const date = niceDate(tsToIso(r.publishAt));
   row.querySelector("strong").textContent = r.title || "(no title)";
-  row.querySelector(".sub").textContent = catName(r.category) + " · " + date;
+  const langs = studyLangs(r);
+  row.querySelector(".sub").textContent = catName(r.category) + " · " + date +
+    (langs.length > 1 ? " · " + langs.map((c) => c.toUpperCase()).join(" ") : ""); // traducciones
   paintSection(row.querySelector(".c-section"), r.category);
   row.querySelector(".c-date").textContent = date;
   const chip = row.querySelector(".chip");
@@ -630,7 +633,8 @@ window.addEventListener("scroll", closePop, true);
 function newStudy() {
   return { id: null, category: "", title: "", subtitle: "", book: "", passage: "",
            bodyHtml: "", words: 0, sourceName: "", status: "draft", date: todayIso(),
-           publishAt: null, warnings: [], author: NEIL, image: "", audio: null };
+           publishAt: null, warnings: [], author: NEIL, image: "", audio: null,
+           lang: "en", translations: {} }; // idiomas: ver "Idiomas" más abajo
 }
 
 function startNew() {
@@ -682,8 +686,10 @@ async function handleNewFile(file) {
   resetVoice();
   Object.assign(study, {
     title: result.title, subtitle: result.subtitle, bodyHtml: result.bodyHtml,
-    words: result.words, warnings: result.warnings, sourceName: file.name
+    words: result.words, warnings: result.warnings, sourceName: file.name,
+    lang: guessLang(result.bodyHtml) // se adivina; Neil lo corrige en "Languages" si hace falta
   });
+  voiceLang = "";
   savedSnapshot = ""; // nuevo = todavía no se ha guardado nada
   $("newDialog").close();
   if (location.hash === "#new") route();
@@ -774,19 +780,27 @@ BOOKS.forEach((b) => {
 });
 
 function loadStudy(id, r) {
-  if (!study || study.id !== id) resetVoice(); // el audio de prueba es de otro estudio
+  if (!study || study.id !== id) { resetVoice(); voiceLang = ""; } // otro estudio: empezar de cero
   study = { id, category: r.category, title: r.title, subtitle: r.subtitle || "", book: r.book || "",
             passage: r.passage || "", bodyHtml: r.bodyHtml, words: r.words || 0,
             sourceName: r.sourceName || "", status: r.status, date: tsToIso(r.publishAt),
             publishAt: r.publishAt || null, warnings: [],
             author: typeof r.author === "string" ? r.author : NEIL, image: r.image || "",
-            audio: r.audio || null }; // la voz de Neil guardada (ver "La voz de Neil")
-  savedSnapshot = snapshot(study);
+            audio: r.audio || null, // la voz de Neil guardada (ver "La voz de Neil")
+            // Estudios de antes de los idiomas no traen `lang`: se adivina por el texto
+            // (si no es inglés, sale "Changes not saved" para que se guarde el idioma)
+            lang: r.lang || guessLang(r.bodyHtml),
+            // Copia de cada traducción (el audio se queda igual, con su fecha de Firestore)
+            translations: Object.fromEntries(Object.entries(r.translations || {}).map(([k, t]) => [k, { ...t }])) };
+  savedSnapshot = snapshot(Object.assign({}, study, { lang: r.lang || "en" }));
 }
 
 // Lo que importa para saber si hay cambios sin guardar
 function snapshot(s) {
-  return JSON.stringify([s.category, s.title, s.subtitle, s.book, s.passage, s.date, s.bodyHtml, s.author, s.image]);
+  const tr = Object.keys(s.translations || {}).sort()
+    .map((k) => [k, s.translations[k].title, s.translations[k].subtitle, s.translations[k].bodyHtml]);
+  return JSON.stringify([s.category, s.title, s.subtitle, s.book, s.passage, s.date, s.bodyHtml, s.author, s.image,
+    s.lang, tr]);
 }
 function isDirty() {
   return !!study && document.body.dataset.view === "study" && snapshot(study) !== savedSnapshot;
@@ -813,6 +827,7 @@ function paintEditor() {
   $("replaceError").hidden = true;
   $("sectionPick").classList.remove("need");
   editorProblem("");
+  paintLangs();
   syncEditor();
   refreshPreview(true);
   paintVoice(true);
@@ -935,6 +950,154 @@ $("imageRemove").addEventListener("click", () => {
   onEdit();
 });
 
+/* ---------- Idiomas ----------
+   Neil traduce él mismo algunos estudios. Cada traducción es otro Word del MISMO
+   estudio (no un estudio aparte): se guarda en study.translations.fr = { title,
+   subtitle, bodyHtml, words, sourceName, audio }. En el sitio, un botón cambia de
+   idioma (texto y voz). El idioma del Word se adivina y Neil lo puede corregir.
+   Los cambios se guardan con los botones de siempre (Save changes / Publish). */
+let langFileFor = null; // a qué traducción va el Word que se está eligiendo (null = una nueva)
+
+// Opciones de idioma; las que ya se usan en este estudio salen apagadas
+function langOptions(select, current) {
+  const used = [study.lang, ...Object.keys(study.translations)];
+  select.innerHTML = "";
+  Object.keys(LANGS).forEach((code) => {
+    const o = document.createElement("option");
+    o.value = code;
+    o.textContent = LANGS[code].name + (LANGS[code].native !== LANGS[code].name ? " (" + LANGS[code].native + ")" : "");
+    o.disabled = code !== current && used.includes(code);
+    select.appendChild(o);
+  });
+  select.value = current;
+}
+
+function paintLangs() {
+  langOptions($("origLangInput"), study.lang);
+  $("langError").hidden = true;
+  const list = $("langList");
+  list.innerHTML = "";
+  const codes = Object.keys(study.translations);
+  $("langHelp").hidden = codes.length > 0;
+  codes.forEach((code) => {
+    const t = study.translations[code];
+    const row = document.createElement("div");
+    row.className = "lang-row";
+    row.innerHTML =
+      '<div class="lang-row-head">' +
+        '<select class="lang-pick" aria-label="Language of this translation"></select>' +
+        '<span class="muted small lang-meta"></span>' +
+      "</div>" +
+      '<label class="field"><span>Title</span><input type="text" class="t-title" autocomplete="off"></label>' +
+      '<label class="field"><span>Subtitle <em>(optional)</em></span><input type="text" class="t-sub" autocomplete="off"></label>' +
+      '<div class="lang-row-actions">' +
+        '<button class="btn small t-see" type="button">See it in the preview</button>' +
+        '<button class="btn small t-replace" type="button">Use a corrected Word file</button>' +
+        '<button class="link-btn danger t-remove" type="button">Remove</button>' +
+      "</div>";
+    const pick = row.querySelector(".lang-pick");
+    langOptions(pick, code);
+    row.querySelector(".lang-meta").textContent =
+      (t.words ? t.words.toLocaleString("en-US") + " words · " : "") + (t.sourceName || "Word document");
+    const title = row.querySelector(".t-title"), sub = row.querySelector(".t-sub");
+    title.value = t.title || "";
+    sub.value = t.subtitle || "";
+    title.lang = sub.lang = code;
+    if (LANGS[code] && LANGS[code].rtl) title.dir = sub.dir = "rtl";
+    const edited = () => {
+      t.title = title.value.trim();
+      t.subtitle = sub.value.trim();
+      syncEditor();
+      refreshPreview();
+      paintVoice();
+    };
+    title.addEventListener("input", edited);
+    sub.addEventListener("input", edited);
+
+    // Cambiar el idioma de esta traducción (si se adivinó mal)
+    pick.addEventListener("change", () => {
+      const next = pick.value;
+      delete study.translations[code];
+      study.translations[next] = t;
+      if (voiceLang === code) voiceLang = next;
+      showLangInPreview(next);
+      afterLangChange();
+    });
+    row.querySelector(".t-see").addEventListener("click", () => {
+      showLangInPreview(code);
+      refreshPreview(true);
+    });
+    row.querySelector(".t-replace").addEventListener("click", () => {
+      langFileFor = code;
+      $("langFile").click();
+    });
+    row.querySelector(".t-remove").addEventListener("click", () => {
+      if (!confirm("Remove the " + langName(code) + " translation from this study?\n" +
+                   "(It is only removed for good when you save.)")) return;
+      delete study.translations[code];
+      afterLangChange();
+      toast("The " + langName(code) + " translation was removed. Save to make it final.");
+    });
+    list.appendChild(row);
+  });
+}
+
+// La vista previa abre en ese idioma (la lee reading-loader.js; misma pestaña = mismo sessionStorage)
+function showLangInPreview(code) {
+  try { sessionStorage.setItem("bt-preview-lang", code); } catch (e) {}
+}
+
+function afterLangChange() {
+  paintLangs();
+  syncEditor();
+  refreshPreview(true);
+  paintVoice();
+}
+
+// El idioma del Word original
+$("origLangInput").addEventListener("change", () => {
+  study.lang = $("origLangInput").value;
+  afterLangChange();
+});
+
+$("addLangBtn").addEventListener("click", () => {
+  langFileFor = null;
+  $("langFile").click();
+});
+
+$("langFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file || !study) return;
+  $("langError").hidden = true;
+  const { result, error } = await readWord(file);
+  if (error) {
+    $("langError").innerHTML = error;
+    $("langError").hidden = false;
+    return;
+  }
+  let code = langFileFor;
+  if (code && study.translations[code]) {
+    // Corrección de una traducción que ya estaba: cambia el texto, conserva el idioma
+    Object.assign(study.translations[code], {
+      title: result.title || study.translations[code].title, subtitle: result.subtitle || study.translations[code].subtitle,
+      bodyHtml: result.bodyHtml, words: result.words, sourceName: file.name
+    });
+    toast("New " + langName(code) + " text loaded. Check the preview, then save.");
+  } else {
+    // Nueva: se adivina el idioma; si ya está ocupado, el primero libre (Neil lo corrige en la lista)
+    const used = [study.lang, ...Object.keys(study.translations)];
+    code = guessLang(result.bodyHtml);
+    if (used.includes(code)) code = Object.keys(LANGS).find((c) => !used.includes(c));
+    study.translations[code] = { title: result.title, subtitle: result.subtitle, bodyHtml: result.bodyHtml,
+                                 words: result.words, sourceName: file.name, audio: null };
+    toast(langName(code) + " translation added. If the language is wrong, change it in the list. Then save.");
+  }
+  langFileFor = null;
+  showLangInPreview(code);
+  afterLangChange();
+});
+
 /* Vista previa en vivo: la página real del lector (reading.html?preview=1)
    dentro de un "celular". Cuando carga, nos avisa y le mandamos la lectura
    tal como está en el editor, sin guardar nada en Firestore. */
@@ -958,8 +1121,53 @@ let voiceBusy = false;
 let voiceCredits = null;  // { left, limit, resetsAt } o { error }
 let voiceUnsaved = null;  // una grabación que no se pudo subir: { studyId, result } (para no volver a gastar)
 
-function readingForVoice() {
-  return { title: study.title || "Untitled study", subtitle: study.subtitle, bodyHtml: study.bodyHtml };
+// Cada idioma se graba aparte (y gasta sus propios créditos). voiceLang = el idioma
+// elegido arriba de la tarjeta; "" o uno que ya no existe = el original.
+let voiceLang = "";
+function voiceLangNow() {
+  return voiceLang && voiceLang !== study.lang && study.translations[voiceLang] ? voiceLang : study.lang;
+}
+
+// El estudio en un idioma, tal como lo arma el sitio (assets/langs.js → inLang):
+// así la "huella" del texto es la misma aquí y en la página de lectura
+function readingForVoice(code) {
+  const l = code || voiceLangNow();
+  const t = l !== study.lang && study.translations[l];
+  if (t) return { title: t.title || study.title || "Untitled study", subtitle: t.subtitle || "", bodyHtml: t.bodyHtml, lang: l };
+  return { title: study.title || "Untitled study", subtitle: study.subtitle, bodyHtml: study.bodyHtml, lang: study.lang };
+}
+
+// La grabación guardada de un idioma (o null)
+function savedAudio(code) {
+  const l = code || voiceLangNow();
+  const a = l !== study.lang && study.translations[l] ? study.translations[l].audio : study.audio;
+  return a && a.url ? a : null;
+}
+
+// Botones de idioma arriba de la tarjeta (solo con traducciones), con ✓ si ya está grabado
+function paintVoiceLangs() {
+  const box = $("voiceLangs");
+  const codes = [study.lang, ...Object.keys(study.translations)];
+  box.hidden = codes.length < 2;
+  box.innerHTML = "";
+  if (codes.length < 2) return;
+  codes.forEach((code) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "seg-btn" + (code === voiceLangNow() ? " on" : "");
+    b.setAttribute("aria-pressed", String(code === voiceLangNow()));
+    const a = savedAudio(code);
+    const done = !!a && a.fingerprint === voicePlan(readingForVoice(code)).fingerprint;
+    b.textContent = langName(code) + (done ? " ✓" : "");
+    b.title = done ? "Recorded" : "Not recorded yet";
+    b.addEventListener("click", () => {
+      if (voiceBusy) return;
+      voiceLang = code;
+      $("voiceError").hidden = true;
+      paintVoice();
+    });
+    box.appendChild(b);
+  });
 }
 
 async function paintVoice(fetchCredits) {
@@ -970,8 +1178,9 @@ async function paintVoice(fetchCredits) {
     catch (err) { voiceCredits = { error: err }; }
     if (!study || voiceBusy) return;
   }
+  paintVoiceLangs();
   const p = voicePlan(readingForVoice());
-  const saved = study.audio && study.audio.url ? study.audio : null;
+  const saved = savedAudio();
   const upToDate = !!saved && saved.fingerprint === p.fingerprint;
 
   // El reproductor: la grabación guardada (aunque sea de un texto anterior)
@@ -1030,6 +1239,9 @@ async function paintVoice(fetchCredits) {
 $("voiceBtn").addEventListener("click", async () => {
   if (voiceBusy || !study || !study.id || isDirty()) return;
   const id = study.id;
+  const lang = voiceLangNow();
+  const isOriginal = lang === study.lang;
+  const forVoice = readingForVoice(lang);
   voiceBusy = true;
   $("voiceBtn").disabled = true;
   $("voiceError").hidden = true;
@@ -1039,24 +1251,30 @@ $("voiceBtn").addEventListener("click", async () => {
   let problem = null;
   try {
     // Si ya se grabó este mismo texto pero no se pudo subir, se reusa (no gasta otra vez)
-    const fp = voicePlan(readingForVoice()).fingerprint;
+    const fp = voicePlan(forVoice).fingerprint;
     let result = voiceUnsaved && voiceUnsaved.studyId === id && voiceUnsaved.result.fingerprint === fp
       ? voiceUnsaved.result : null;
     if (!result) {
-      result = await makeAudio(readingForVoice(), (done, total) => {
+      result = await makeAudio(forVoice, (done, total) => {
         $("voiceBar").style.width = Math.round((done / total) * 100) + "%";
         $("voiceProgressText").textContent = "Recording in Neil’s voice… part " + done + " of " + total;
       });
       voiceUnsaved = { studyId: id, result };
     }
     $("voiceProgressText").textContent = "Saving it on the website…";
-    const audio = await saveAudio(id, result, study.audio && study.audio.path);
+    // El original va en `audio`; una traducción en `translations.fr.audio` (archivo fr-huella.mp3)
+    const old = savedAudio(lang);
+    const audio = await saveAudio(id, result, old && old.path, isOriginal ? "" : lang);
     await updateDoc(doc(db, "readings", id), {
-      audio: Object.assign({}, audio, { recordedAt: serverTimestamp() }),
+      [isOriginal ? "audio" : "translations." + lang + ".audio"]: Object.assign({}, audio, { recordedAt: serverTimestamp() }),
       updatedAt: serverTimestamp(), updatedBy: user.uid
     });
     voiceUnsaved = null;
-    if (study && study.id === id) study.audio = audio;
+    if (study && study.id === id) {
+      if (isOriginal) study.audio = audio;
+      else if (study.translations[lang]) study.translations[lang].audio = { ...audio, recordedAt: Timestamp.now() };
+    }
+    showLangInPreview(lang);
     refreshPreview(true); // la vista previa también usa la voz nueva
   } catch (err) {
     console.error(err);
@@ -1069,7 +1287,8 @@ $("voiceBtn").addEventListener("click", async () => {
     $("voiceError").textContent = voiceMessage(problem);
     $("voiceError").hidden = false;
   } else if (study) {
-    toast("Done! “" + study.title + "” can now be heard in Neil’s voice.");
+    toast("Done! “" + forVoice.title + "” can now be heard in Neil’s voice" +
+          (Object.keys(study.translations).length ? " (" + langName(lang) + ")." : "."));
   }
 });
 
@@ -1094,13 +1313,15 @@ window.addEventListener("message", (e) => {
       pdfUrl: null,
       bodyHtml: study.bodyHtml,
       image: study.image || "",
-      audio: study.audio || null // si el texto cambió, el lector usa la voz de la computadora
+      audio: study.audio || null, // si el texto cambió, el lector usa la voz de la computadora
+      lang: study.lang,
+      translations: study.translations // reading-loader.js elige el idioma (botón en la vista previa)
     }
   }, location.origin);
 });
 
-document.querySelectorAll(".seg-btn").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll(".seg-btn").forEach((x) => {
+document.querySelectorAll(".preview-bar .seg-btn").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".preview-bar .seg-btn").forEach((x) => {
     x.classList.toggle("on", x === b);
     x.setAttribute("aria-pressed", String(x === b));
   });
@@ -1184,8 +1405,15 @@ async function save(mode) {
     book: study.book, passage: study.passage, bodyHtml: study.bodyHtml, words: study.words,
     image: study.image || "",
     sourceName: study.sourceName, author: study.author,
+    lang: study.lang, translations: study.translations, // idiomas (ver "Idiomas")
     updatedAt: serverTimestamp(), updatedBy: user.uid
   };
+  // Firestore guarda hasta 1 MB por estudio (con todas sus traducciones). Un estudio
+  // normal pesa ~30 KB; solo pasaría con fotos pegadas dentro de varios Word.
+  if (new Blob([JSON.stringify(data)]).size > 950 * 1024) {
+    editorProblem("This study and its translations are too big to save together. Please tell Israel.");
+    return false;
+  }
   if (mode === "publish") {
     data.status = "published";
     data.publishAt = publishMoment(study.date);
@@ -1303,8 +1531,18 @@ async function keepOldVersion(id, next) {
   const snap = await getDoc(doc(db, "readings", id));
   if (!snap.exists()) return;
   const old = snap.data();
-  if (old.bodyHtml === next.bodyHtml && old.title === next.title && old.subtitle === next.subtitle) return;
+  // Las traducciones también (sin el audio): si Neil reemplaza una, la anterior queda aquí
+  const textOf = (tr) => JSON.stringify(Object.keys(tr || {}).sort()
+    .map((k) => [k, tr[k].title || "", tr[k].subtitle || "", tr[k].bodyHtml || ""]));
+  if (old.bodyHtml === next.bodyHtml && old.title === next.title && old.subtitle === next.subtitle &&
+      textOf(old.translations) === textOf(next.translations)) return;
+  const oldTr = {};
+  Object.keys(old.translations || {}).forEach((k) => {
+    const t = old.translations[k];
+    oldTr[k] = { title: t.title || "", subtitle: t.subtitle || "", bodyHtml: t.bodyHtml || "", sourceName: t.sourceName || "" };
+  });
   await addDoc(collection(db, "readings", id, "versions"), {
+    lang: old.lang || "en", translations: oldTr,
     title: old.title || "", subtitle: old.subtitle || "", bodyHtml: old.bodyHtml || "",
     category: old.category || "", sourceName: old.sourceName || "", status: old.status || "",
     savedAt: serverTimestamp(), savedBy: user.uid

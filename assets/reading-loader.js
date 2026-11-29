@@ -8,11 +8,36 @@
    El público solo puede abrir lecturas publicadas (lo cuidan las reglas
    de Firestore). Neil e Isra, con sesión iniciada, también ven borradores:
    así funciona la vista previa del panel.
+
+   Idiomas (assets/langs.js): si Neil subió traducciones, aquí se decide en
+   cuál se abre (?lang=fr, la elección anterior, el idioma del celular, o el
+   original) y el lector muestra el botón para cambiar de idioma.
    ========================================================= */
 import { db, auth } from "./firebase.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { pickLang, inLang, studyLangs, originalLang, langNative, isRtl, rememberLang } from "./langs.js";
 
-const id = new URLSearchParams(location.search).get("id");
+const params = new URLSearchParams(location.search);
+const id = params.get("id");
+
+// Arranca el lector con el estudio en un idioma.
+// base = lo que no cambia con el idioma (id, sección, autor, fecha, foto)
+// r = el documento completo (con translations) · lang = el idioma elegido
+function startIn(base, r, lang, onLang) {
+  const t = inLang(r, lang);
+  const langs = studyLangs(r);
+  window.BibleReader.onLang = onLang; // el lector lo llama al elegir otro idioma
+  window.BibleReader.start(Object.assign({}, base, {
+    title: t.title,
+    subtitle: t.subtitle,
+    bodyHtml: t.bodyHtml,
+    audio: t.audio,               // la voz de Neil EN ESE idioma, si ya se grabó
+    lang: t.lang,
+    original: t.lang === originalLang(r),
+    dir: isRtl(t.lang) ? "rtl" : "ltr",
+    langs: langs.length > 1 ? langs.map((code) => ({ code, name: langNative(code) })) : []
+  }));
+}
 
 // Convierte una fecha de Firestore en "2026-11-15"
 function isoDate(ts) {
@@ -31,10 +56,19 @@ function showMissing() {
 
 // Vista previa del panel (reading.html?preview=1, dentro de un iframe):
 // la lectura no viene de Firestore, la manda el panel tal como está en el editor.
+// El idioma que Neil eligió en la vista previa se guarda en sessionStorage
+// (el panel también lo pone al agregar una traducción).
 function previewMode() {
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.data || e.data.type !== "bt-preview") return;
-    window.BibleReader.start(e.data.reading);
+    const r = e.data.reading;
+    let wanted = "";
+    try { wanted = sessionStorage.getItem("bt-preview-lang") || ""; } catch (err) {}
+    const lang = studyLangs(r).includes(wanted) ? wanted : originalLang(r);
+    startIn(r, r, lang, (code) => {
+      try { sessionStorage.setItem("bt-preview-lang", code); } catch (err) {}
+      location.reload(); // el panel vuelve a mandar el estudio, ya en ese idioma
+    });
   }, { once: true });
   window.parent.postMessage({ type: "bt-preview-ready" }, location.origin);
 }
@@ -63,17 +97,21 @@ async function load() {
   if (!snap.exists()) { showMissing(); return; }
 
   const r = snap.data();
-  window.BibleReader.start({
+  const base = {
     id: snap.id,
     category: r.category,
-    title: r.title,
-    subtitle: r.subtitle || "",
     author: typeof r.author === "string" ? r.author : "Neil Whatmough", // "" = anónimo
     publishedAt: isoDate(r.publishAt),
     pdfUrl: r.pdfUrl || null,
-    bodyHtml: r.bodyHtml,
-    image: r.image || "",
-    audio: r.audio || null // la voz de Neil (MP3), si ya se grabó desde el panel
+    image: r.image || ""
+  };
+  // Cambiar de idioma = la misma página con ?lang=fr (así el enlace que se comparte
+  // ya abre en ese idioma). replace: el botón "atrás" no pasa por cada idioma.
+  startIn(base, r, pickLang(r, params.get("lang")), (code) => {
+    rememberLang(code);
+    const url = new URL(location.href);
+    url.searchParams.set("lang", code);
+    location.replace(url.href);
   });
 
   // Vista previa de un borrador: aviso que también sirve para regresar al panel.

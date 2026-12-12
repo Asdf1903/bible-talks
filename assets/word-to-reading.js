@@ -7,7 +7,7 @@
      2. Quita párrafos vacíos
      3. Quita su correo del final (el sitio ya pone el pie de autor)
      4. Revisa los enlaces (solo http, https y mailto; abren en otra pestaña)
-     5. Si las imágenes pesan demasiado, las quita y avisa
+     5. Quita las imágenes (Neil no quiere fotos en el sitio, 2026-12-12)
      6. Cuenta las palabras
 
    Uso:  WordToReading.convert(arrayBuffer).then(function (r) { ... })
@@ -56,6 +56,13 @@
       .then(function (result) {
         var doc = parser.parseFromString("<body>" + result.value + "</body>", "text/html");
         var body = doc.body;
+
+        // 5. Sin imágenes: Neil no quiere fotos en el sitio (2026-12-12)
+        var pictures = body.querySelectorAll("img");
+        if (pictures.length) {
+          Array.prototype.slice.call(pictures).forEach(function (img) { img.remove(); });
+          warnings.push("This Word document has pictures. The website doesn’t show pictures, so they were left out.");
+        }
 
         // 2. Quitar párrafos vacíos
         Array.prototype.slice.call(body.children).forEach(function (el) {
@@ -107,15 +114,6 @@
 
         var html = body.innerHTML.trim();
 
-        // 5. Imágenes demasiado pesadas
-        if (html.length > MAX_HTML_BYTES && body.querySelector("img")) {
-          Array.prototype.slice.call(body.querySelectorAll("img")).forEach(function (img) { img.remove(); });
-          Array.prototype.slice.call(body.children).forEach(function (el) {
-            if (isEmpty(el)) el.remove();
-          });
-          html = body.innerHTML.trim();
-          warnings.push("The pictures in this document were too big, so they were left out.");
-        }
         if (html.length > MAX_HTML_BYTES) {
           throw new Error("TOO_BIG");
         }

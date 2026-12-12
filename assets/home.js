@@ -57,7 +57,6 @@ function slideElement(s, studies) {
     const r = item.data;
     box = el("a", "slide sec-" + r.category);
     box.href = readingLink(item.id);
-    s.image = s.image || r.image || null;
     wrapText();
     inner.append(el("p", "slide-kicker", (s.kicker || "From the library") + " · " + sectionName(r.category)),
                  el("h2", "slide-title", r.title));

@@ -5,12 +5,12 @@
      2. Entrar con Google y revisar que la cuenta tenga permiso (colección `admins`)
      3. Navegación: barra lateral + direcciones (#home, #studies, #study/abc…)
      4. Home, My studies y Bin (listas tipo Drive, menú ⋮)
-     5. Nuevo estudio, paso 1: subir el Word (ventana o arrastrando)
+     5. Nuevo estudio, paso 1: idiomas + un Word por idioma (arrastrando o eligiendo)
      6. Editor, paso 2: datos a la izquierda + vista previa en vivo a la derecha
      7. Guardar, publicar, quitar del sitio, papelera, historial
      8. Messages: lo que la gente manda desde Contact
      9. Site pages: la cinta de la portada (qué se ve, qué sigue, ajustes)
-    10. Images: galería de grabados de Doré (en vivo de Wikimedia) y otros sitios
+   Sin fotos en los estudios: Neil no quiere imágenes (2026-12-12).
    Los datos se guardan en Firestore, colección `readings`.
    ========================================================= */
 import { auth, db, ENV } from "../assets/firebase.js";
@@ -25,7 +25,7 @@ import { planSlides, upcomingChanges, upcomingVerses, verseList, safeLink } from
 import { VERSES } from "../assets/verses.js";
 import { sectionIcon, inSection } from "../assets/sections.js";
 import { plan as voicePlan, getCredits, makeAudio, saveAudio, voiceMessage } from "./voice.js";
-import { LANGS, langName, guessLang, studyLangs } from "../assets/langs.js";
+import { LANGS, langName, guessLang, studyLangs, flagUrl } from "../assets/langs.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -58,6 +58,8 @@ let savedSnapshot = ""; // cómo estaba el editor la última vez que se guardó 
 let studiesTab = "published"; // pestaña de My studies (la que más usa Neil va primero)
 let studiesSection = null;    // carpeta abierta: null = ver las 4 carpetas · "all" = todas juntas · o una sección
 const NEIL = "Neil Whatmough";
+let justSaved = null;   // lo que se acaba de publicar o guardar: Home lo enseña arriba ({ id, kind })
+let focusVoice = false; // al abrir un estudio desde "Record it in Neil's voice", ir directo a la tarjeta de la voz
 
 /* ---------- Fechas ---------- */
 
@@ -204,7 +206,7 @@ onAuthStateChanged(auth, async (u) => {
 // La dirección dice qué cuarto se ve:
 //   #home · #studies (= On the website) · #studies/<pestaña> (4 carpetas)
 //   #studies/<pestaña>/<sección o all> (dentro de una carpeta)
-//   #bin · #messages · #messages/archived · #images · #site (Site pages)
+//   #bin · #messages · #messages/archived · #site (Site pages)
 //   #study/<id> (un estudio) · #new (el que se acaba de subir, aún sin guardar)
 
 let currentHash = "";
@@ -234,9 +236,6 @@ async function route() {
   } else if (room === "bin") {
     showView("bin");
     paintBin();
-  } else if (room === "images") {
-    showView("images");
-    loadDore(); // la primera vez trae la galería de Wikimedia
   } else if (room === "site") {
     showView("site");
     await loadSiteConfig(); // lo que Neil haya guardado (versículos, estudio fijo, aviso)
@@ -268,6 +267,11 @@ async function route() {
   } else {
     showView("home");
     paintHome();
+  }
+  if (room && room !== "home") justSaved = null; // el aviso de "Published" solo se ve al llegar a Home
+  if (focusVoice && room === "study") {
+    focusVoice = false;
+    $("voiceCard").scrollIntoView({ behavior: "smooth", block: "center" });
   }
   currentHash = location.hash;
 }
@@ -424,7 +428,67 @@ function rowActions(item) {
   return acts;
 }
 
+/* Recién publicado: al darle Publish (o Save changes), el editor se cierra y Home
+   enseña arriba lo que se acaba de subir, con "View it on the website" y, si falta,
+   "Record it in Neil's voice". El renglón también se marca en Recently edited. */
+function paintJustSaved() {
+  const box = $("justSaved");
+  const item = justSaved && allStudies.find((x) => x.id === justSaved.id);
+  box.hidden = !item;
+  if (!item) return;
+  const r = item.data;
+  const live = item.st.key === "published";
+  const head = justSaved.kind === "changes" ? "Changes saved" : live ? "Published" : "All set";
+  const line = live ? "is on the website now." : "will appear on the website on " + niceDate(tsToIso(r.publishAt), true) + ".";
+  const langs = studyLangs(r);
+  box.innerHTML = '<div class="just-text"><p class="just-head">✓ <span></span></p><p class="just-line"><strong></strong> <span></span></p>' +
+    '<p class="small muted just-langs"></p></div><div class="just-actions"></div>' +
+    '<button class="icon-btn just-close" type="button" aria-label="Close">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+  box.querySelector(".just-head span").textContent = head;
+  box.querySelector(".just-line strong").textContent = "“" + (r.title || "Untitled study") + "”";
+  box.querySelector(".just-line span").textContent = line;
+  box.querySelector(".just-langs").textContent = [r.category, ...(r.alsoIn || [])].map(catName).join(" + ") +
+    (langs.length > 1 ? " · " + langs.map(langName).join(", ") : "");
+  const acts = box.querySelector(".just-actions");
+  if (live) {
+    const view = document.createElement("a");
+    view.className = "btn primary";
+    view.href = "../reading.html?id=" + encodeURIComponent(item.id);
+    view.target = "_blank";
+    view.rel = "noopener";
+    view.textContent = "View it on the website ↗";
+    acts.appendChild(view);
+  }
+  const missing = voicesMissing(r);
+  if (missing.length) {
+    const rec = document.createElement("a");
+    rec.className = "btn";
+    rec.href = "#study/" + encodeURIComponent(item.id);
+    rec.textContent = "Record it in Neil’s voice ›";
+    rec.title = "Not recorded yet: " + missing.map(langName).join(", ");
+    rec.addEventListener("click", () => { focusVoice = true; });
+    acts.appendChild(rec);
+  }
+  box.querySelector(".just-close").addEventListener("click", () => { justSaved = null; paintHome(); });
+}
+
+// Los idiomas de un estudio que no tienen la voz de Neil al día (huella distinta o sin grabar)
+function voicesMissing(r) {
+  const orig = r.lang || guessLang(r.bodyHtml);
+  return studyLangs(Object.assign({}, r, { lang: orig })).filter((code) => {
+    const t = code !== orig && r.translations && r.translations[code];
+    const reading = t
+      ? { title: t.title || r.title || "Untitled study", subtitle: t.subtitle || "", bodyHtml: t.bodyHtml, lang: code }
+      : { title: r.title || "Untitled study", subtitle: r.subtitle || "", bodyHtml: r.bodyHtml, lang: orig };
+    const audio = t ? t.audio : r.audio;
+    try { return !(audio && audio.url && audio.fingerprint === voicePlan(reading).fingerprint); }
+    catch (e) { return false; } // si no se puede calcular, mejor no insistir
+  });
+}
+
 function paintHome() {
+  paintJustSaved();
   $("statPublished").textContent = count("published");
   $("statScheduled").textContent = count("scheduled");
   $("statDraft").textContent = count("draft");
@@ -450,7 +514,11 @@ function paintHome() {
   const list = $("recentList");
   list.innerHTML = "";
   if (recent.length) list.appendChild(headRow());
-  recent.forEach((x) => list.appendChild(fileRow(x)));
+  recent.forEach((x) => {
+    const row = fileRow(x);
+    if (justSaved && x.id === justSaved.id) row.classList.add("just");
+    list.appendChild(row);
+  });
   $("recentEmpty").hidden = recent.length > 0;
 }
 
@@ -628,25 +696,14 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
 window.addEventListener("scroll", closePop, true);
 
-/* ---------- 5. Nuevo estudio, paso 1: el Word ---------- */
+/* ---------- 5. Nuevo estudio, paso 1: idiomas + un Word por idioma ---------- */
 
 function newStudy() {
   return { id: null, category: "", title: "", subtitle: "", book: "", passage: "",
            bodyHtml: "", words: 0, sourceName: "", status: "draft", date: todayIso(),
-           publishAt: null, warnings: [], author: NEIL, image: "", audio: null, alsoIn: [],
+           publishAt: null, warnings: [], author: NEIL, audio: null, alsoIn: [],
            lang: "en", translations: {} }; // idiomas: ver "Idiomas" más abajo
 }
-
-function startNew() {
-  if (isDirty() && !confirm("You have changes that are not saved. Start a new study anyway?")) return;
-  $("fileInput").value = "";
-  $("fileError").hidden = true;
-  $("fileWorking").hidden = true;
-  $("pickerHint").hidden = true;
-  closeMenu();
-  $("newDialog").showModal();
-}
-$("newStudyBtn").addEventListener("click", startNew);
 
 // Lee el Word. Devuelve { result } o { error } (un mensaje amable para Neil)
 async function readWord(file) {
@@ -669,36 +726,181 @@ async function readWord(file) {
   }
 }
 
-async function handleNewFile(file) {
-  if (!file) return;
-  if (!$("newDialog").open) $("newDialog").showModal();
+/* La ventana "New study" (paso 1):
+   1. Neil marca los idiomas en que tiene el estudio (se recuerda lo que eligió la
+      última vez; la primera vez, solo English).
+   2. Por cada idioma sale una caja con su bandera: ahí arrastra (o elige) ese Word.
+      Si arrastra varios juntos (a la ventana o al panel), cada uno se va a la caja
+      de su idioma (se adivina por el texto; si ese idioma no estaba marcado, se marca).
+   3. "Continue" se prende cuando todas las cajas marcadas tienen su Word.
+   El original es el inglés si está marcado (si no, el primero); los demás quedan
+   como traducciones del mismo estudio (ver "Idiomas"). */
+const MAIN_LANGS = ["en", "fr", "es", "pt", "ar"]; // los que usa Neil; los demás, en "More languages"
+let newChosen = [];   // idiomas marcados, en el orden de LANGS
+let newFiles = {};    // idioma → { name, result, guessed } (el Word ya leído)
+let newErrors = {};   // idioma → mensaje (ese Word no se pudo usar)
+let newTarget = null; // a qué caja va el archivo que se está eligiendo con la ventana de Windows
+let newBusy = 0;      // cuántos Word se están leyendo
+
+function loadChosenLangs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("bt-admin-langs") || "null");
+    if (Array.isArray(saved) && saved.length) return saved.filter((c) => LANGS[c]);
+  } catch (e) { /* sin memoria: solo inglés */ }
+  return ["en"];
+}
+function setChosen(list) {
+  newChosen = Object.keys(LANGS).filter((c) => list.includes(c)); // siempre en el mismo orden
+  try { localStorage.setItem("bt-admin-langs", JSON.stringify(newChosen)); } catch (e) {}
+}
+
+function startNew() {
+  if (isDirty() && !confirm("You have changes that are not saved. Start a new study anyway?")) return;
+  newFiles = {};
+  newErrors = {};
+  newTarget = null;
+  setChosen(loadChosenLangs());
+  $("fileInput").value = "";
   $("fileError").hidden = true;
-  $("fileWorking").hidden = false;
-  const { result, error } = await readWord(file);
   $("fileWorking").hidden = true;
+  $("pickerHint").hidden = true;
+  // "More languages" abierto solo si ya hay alguno de esos marcado
+  const extra = newChosen.some((c) => !MAIN_LANGS.includes(c));
+  $("newLangs").classList.toggle("show-all", extra);
+  $("moreLangsBtn").hidden = extra;
+  closeMenu();
+  paintNewLangs();
+  paintNewDrops();
+  if (!$("newDialog").open) $("newDialog").showModal();
+}
+$("newStudyBtn").addEventListener("click", startNew);
+
+const flagImg = (code) => '<img class="flag" src="' + flagUrl(code) + '" alt="" width="28" height="21">';
+
+// Las casillas de idioma, con su bandera
+function paintNewLangs() {
+  const box = $("newLangs");
+  box.innerHTML = "";
+  Object.keys(LANGS).forEach((code) => {
+    const label = document.createElement("label");
+    label.className = "lang-chip" + (MAIN_LANGS.includes(code) ? "" : " extra");
+    label.innerHTML = '<input type="checkbox">' + flagImg(code) + "<span></span>";
+    label.querySelector("span").textContent = langName(code);
+    const input = label.querySelector("input");
+    input.value = code;
+    input.checked = newChosen.includes(code);
+    input.addEventListener("change", () => {
+      const next = input.checked ? [...newChosen, code] : newChosen.filter((c) => c !== code);
+      if (!next.length) { input.checked = true; return; } // al menos un idioma
+      setChosen(next);
+      paintNewDrops();
+    });
+    box.appendChild(label);
+  });
+}
+$("moreLangsBtn").addEventListener("click", () => {
+  $("newLangs").classList.add("show-all");
+  $("moreLangsBtn").hidden = true;
+});
+
+// Una caja por idioma marcado: vacía ("drag it here") o con su Word ya leído (✓)
+function paintNewDrops() {
+  const box = $("newDrops");
+  box.innerHTML = "";
+  newChosen.forEach((code) => {
+    const f = newFiles[code];
+    const drop = document.createElement("div");
+    drop.className = "drop-box" + (f ? " done" : "");
+    drop.tabIndex = 0;
+    drop.setAttribute("role", "button");
+    drop.dataset.lang = code;
+    drop.innerHTML = '<div class="drop-box-head">' + flagImg(code) + "<strong></strong></div>" +
+      '<p class="drop-box-text"></p><p class="drop-box-more small muted"></p><p class="drop-box-warn small" hidden></p>';
+    drop.querySelector("strong").textContent = langName(code);
+    const text = drop.querySelector(".drop-box-text"), more = drop.querySelector(".drop-box-more");
+    const warn = drop.querySelector(".drop-box-warn");
+    if (f) {
+      text.textContent = "✓ " + f.name;
+      more.textContent = "“" + (f.result.title || "No title") + "” · " +
+        f.result.words.toLocaleString("en-US") + " words · Click to use a different file";
+      // ¿El texto parece de otro idioma? (se adivina: puede fallar, por eso solo avisa)
+      if (f.guessed !== code) {
+        warn.textContent = "This looks like " + langName(f.guessed) + ". Is it the right file?";
+        warn.hidden = false;
+      }
+    } else {
+      text.innerHTML = "Drag the <strong>" + langName(code) + "</strong> Word document here";
+      more.textContent = "or click to choose it";
+    }
+    if (newErrors[code]) {
+      warn.innerHTML = newErrors[code];
+      warn.hidden = false;
+      warn.classList.add("error");
+    }
+    const choose = () => { newTarget = code; $("fileInput").click(); };
+    drop.addEventListener("click", choose);
+    drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); } });
+    // Arrastrar sobre una caja: ese Word va a ESA caja (si son varios, los demás se acomodan solos)
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      drop.classList.remove("over");
+      $("newDialog").classList.remove("over");
+      const files = Array.from(e.dataTransfer.files || []);
+      if (files[0]) addNewFile(files[0], code);
+      files.slice(1).forEach((file) => addNewFile(file));
+    });
+    box.appendChild(drop);
+  });
+  paintNewReady();
+}
+
+function paintNewReady() {
+  const done = newChosen.filter((c) => newFiles[c]).length;
+  const all = newChosen.length;
+  $("newReady").textContent = newBusy ? "Reading…" : all > 1 ? done + " of " + all + " ready" : "";
+  $("newContinue").disabled = !!newBusy || !all || done < all;
+  $("newContinue").textContent = all > 1 && done === all ? "Continue with " + all + " languages ›" : "Continue ›";
+  $("fileWorking").hidden = !newBusy;
+}
+
+// Lee un Word y lo pone en su caja. target = la caja donde lo soltó (si no, se adivina)
+async function addNewFile(file, target) {
+  if (!file) return;
+  $("fileError").hidden = true;
+  newBusy++;
+  paintNewReady();
+  const { result, error } = await readWord(file);
+  newBusy--;
   if (error) {
-    $("fileError").innerHTML = error;
-    $("fileError").hidden = false;
-    $("fileInput").value = "";
+    if (target) newErrors[target] = error;
+    else { $("fileError").innerHTML = "<strong>" + escapeText(file.name) + ":</strong> " + error; $("fileError").hidden = false; }
+    paintNewDrops();
     return;
   }
-  study = newStudy();
-  resetVoice();
-  Object.assign(study, {
-    title: result.title, subtitle: result.subtitle, bodyHtml: result.bodyHtml,
-    words: result.words, warnings: result.warnings, sourceName: file.name,
-    lang: guessLang(result.bodyHtml) // se adivina; Neil lo corrige en "Languages" si hace falta
-  });
-  voiceLang = "";
-  savedSnapshot = ""; // nuevo = todavía no se ha guardado nada
-  $("newDialog").close();
-  if (location.hash === "#new") route();
-  else { ignoreHash = true; location.hash = "#new"; route(); }
+  const guessed = guessLang(result.bodyHtml);
+  let code = target;
+  if (!code) {
+    // Sin caja: la de su idioma. Si esa ya tiene otro Word, la primera vacía.
+    if (!newChosen.includes(guessed)) setChosen([...newChosen, guessed]);
+    code = !newFiles[guessed] ? guessed : newChosen.find((c) => !newFiles[c]) || guessed;
+    if (!MAIN_LANGS.includes(code)) { $("newLangs").classList.add("show-all"); $("moreLangsBtn").hidden = true; }
+    paintNewLangs();
+  }
+  delete newErrors[code];
+  newFiles[code] = { name: file.name, result, guessed };
+  paintNewDrops();
 }
+const escapeText = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 
 $("fileInput").addEventListener("change", (e) => {
   $("pickerHint").hidden = true;
-  handleNewFile(e.target.files[0]);
+  const file = e.target.files[0];
+  e.target.value = "";
+  addNewFile(file, newTarget);
+  newTarget = null;
 });
 
 // La ventana de Windows para elegir archivo bloquea la página mientras está abierta
@@ -710,19 +912,48 @@ window.addEventListener("focus", () => {
   setTimeout(() => { $("pickerHint").hidden = true; }, 400);
 });
 
-const dropZone = $("dropZone");
-["dragenter", "dragover"].forEach((ev) => dropZone.addEventListener(ev, (e) => {
-  e.preventDefault(); e.stopPropagation(); dropZone.classList.add("over");
-}));
-["dragleave", "drop"].forEach((ev) => dropZone.addEventListener(ev, (e) => {
-  e.preventDefault(); e.stopPropagation(); dropZone.classList.remove("over");
-}));
-dropZone.addEventListener("drop", (e) => handleNewFile(e.dataTransfer.files[0]));
+// Soltar Word(s) en cualquier parte de la ventana (fuera de las cajas): cada uno a su idioma
+const newDialog = $("newDialog");
+newDialog.addEventListener("dragover", (e) => { e.preventDefault(); newDialog.classList.add("over"); });
+newDialog.addEventListener("dragleave", (e) => {
+  if (!newDialog.contains(e.relatedTarget)) newDialog.classList.remove("over");
+});
+newDialog.addEventListener("drop", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  newDialog.classList.remove("over");
+  Array.from(e.dataTransfer.files || []).forEach((file) => addNewFile(file));
+});
 
-// Arrastrar un Word sobre cualquier parte del panel (menos el editor) = nuevo estudio
+// "Continue": arma el estudio (el original + sus traducciones) y abre el paso 2
+$("newContinue").addEventListener("click", () => {
+  if (newBusy || !newChosen.length || newChosen.some((c) => !newFiles[c])) return;
+  const orig = newChosen.includes("en") ? "en" : newChosen[0];
+  const o = newFiles[orig];
+  study = newStudy();
+  resetVoice();
+  Object.assign(study, {
+    title: o.result.title, subtitle: o.result.subtitle, bodyHtml: o.result.bodyHtml,
+    words: o.result.words, warnings: o.result.warnings.slice(), sourceName: o.name, lang: orig
+  });
+  newChosen.filter((c) => c !== orig).forEach((code) => {
+    const t = newFiles[code];
+    study.translations[code] = { title: t.result.title, subtitle: t.result.subtitle, bodyHtml: t.result.bodyHtml,
+                                 words: t.result.words, sourceName: t.name, audio: null };
+    t.result.warnings.forEach((w) => study.warnings.push("(" + langName(code) + ") " + w));
+  });
+  voiceLang = "";
+  showLangInPreview(orig);
+  savedSnapshot = ""; // nuevo = todavía no se ha guardado nada
+  newDialog.close();
+  if (location.hash === "#new") route();
+  else { ignoreHash = true; location.hash = "#new"; route(); }
+});
+
+// Arrastrar Word(s) sobre cualquier parte del panel (menos el editor) = nuevo estudio
 let dragDepth = 0;
 const draggingFile = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
-const canDropHere = () => !$("app").hidden && document.body.dataset.view !== "study" && !$("newDialog").open;
+const canDropHere = () => !$("app").hidden && document.body.dataset.view !== "study" && !newDialog.open;
 window.addEventListener("dragenter", (e) => {
   if (!draggingFile(e) || !canDropHere()) return;
   dragDepth++;
@@ -737,7 +968,15 @@ window.addEventListener("drop", (e) => {
   e.preventDefault(); // que el navegador no abra el archivo
   dragDepth = 0;
   $("dropOverlay").hidden = true;
-  if (canDropHere() && e.dataTransfer.files[0]) handleNewFile(e.dataTransfer.files[0]);
+  const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+  if (!canDropHere() || !files.length) return;
+  startNew();
+  if (!newDialog.open) return; // dijo que no (cambios sin guardar)
+  // Los idiomas marcados se ajustan a lo que soltó: empieza sin ninguno y cada Word marca el suyo
+  newChosen = [];
+  paintNewLangs();
+  paintNewDrops();
+  files.forEach((file) => addNewFile(file));
 });
 
 /* ---------- 6. Editor (paso 2): datos + vista previa ---------- */
@@ -808,7 +1047,7 @@ function loadStudy(id, r) {
             passage: r.passage || "", bodyHtml: r.bodyHtml, words: r.words || 0,
             sourceName: r.sourceName || "", status: r.status, date: tsToIso(r.publishAt),
             publishAt: r.publishAt || null, warnings: [],
-            author: typeof r.author === "string" ? r.author : NEIL, image: r.image || "",
+            author: typeof r.author === "string" ? r.author : NEIL,
             audio: r.audio || null, // la voz de Neil guardada (ver "La voz de Neil")
             // Estudios de antes de los idiomas no traen `lang`: se adivina por el texto
             // (si no es inglés, sale "Changes not saved" para que se guarde el idioma)
@@ -822,7 +1061,7 @@ function loadStudy(id, r) {
 function snapshot(s) {
   const tr = Object.keys(s.translations || {}).sort()
     .map((k) => [k, s.translations[k].title, s.translations[k].subtitle, s.translations[k].bodyHtml]);
-  return JSON.stringify([s.category, s.title, s.subtitle, s.book, s.passage, s.date, s.bodyHtml, s.author, s.image,
+  return JSON.stringify([s.category, s.title, s.subtitle, s.book, s.passage, s.date, s.bodyHtml, s.author,
     s.lang, tr, (s.alsoIn || []).slice().sort()]);
 }
 function isDirty() {
@@ -840,8 +1079,6 @@ function paintEditor() {
   $("bookInput").value = study.book;
   $("passageInput").value = study.passage;
   setAuthor(study.author);
-  $("imageInput").value = study.image || "";
-  checkImage();
   $("dateInput").value = study.date;
   $("laterBox").open = study.date > todayIso(); // si ya tiene fecha futura, que se vea
   $("docName").textContent = study.sourceName || "Word document";
@@ -872,7 +1109,6 @@ function readFields() {
   study.book = isBiblical() ? $("bookInput").value : "";
   study.passage = isBiblical() ? $("passageInput").value.trim() : "";
   study.author = getAuthor();
-  study.image = $("imageInput").value.trim();
   study.date = $("dateInput").value || todayIso();
 }
 
@@ -924,7 +1160,7 @@ function onEdit(e) {
   refreshPreview();
   paintVoice();
 }
-["titleInput", "subtitleInput", "bookInput", "passageInput", "dateInput", "authorOther", "imageInput"].forEach((id) => {
+["titleInput", "subtitleInput", "bookInput", "passageInput", "dateInput", "authorOther"].forEach((id) => {
   $(id).addEventListener("input", onEdit);
 });
 $("sectionPick").addEventListener("change", onEdit);
@@ -933,49 +1169,6 @@ document.querySelectorAll('input[name="author"]').forEach((r) => r.addEventListe
   onEdit(e);
   if (r.value === "other" && r.checked) $("authorOther").focus();
 }));
-
-/* Foto por enlace: revisa que el enlace sí abra una foto y enseña una miniatura.
-   Solo https:// (los enlaces de Google Drive / Google Photos no sirven como foto directa). */
-const NOT_A_PICTURE = /drive\.google\.com|photos\.google\.com|photos\.app\.goo\.gl|docs\.google\.com/i;
-function imageProblem(url) {
-  if (!url) return "";
-  if (!/^https:\/\/\S+$/i.test(url)) return "The link must start with https://";
-  if (NOT_A_PICTURE.test(url)) return "Links from Google Drive or Google Photos don’t work here. " +
-    "Please use a picture from a web page: right-click it and choose “Copy image address”.";
-  return "";
-}
-let imageTimer = null;
-function checkImage() {
-  clearTimeout(imageTimer);
-  const url = $("imageInput").value.trim();
-  const box = $("imageCheck"), img = $("imagePreview"), status = $("imageStatus");
-  box.hidden = !url;
-  if (!url) return;
-  const problem = imageProblem(url);
-  if (problem) {
-    img.hidden = true;
-    status.textContent = problem;
-    status.className = "small error";
-    return;
-  }
-  status.textContent = "Checking the picture…";
-  status.className = "small muted";
-  imageTimer = setTimeout(() => {
-    img.onload = () => { img.hidden = false; status.textContent = "✓ The picture works."; status.className = "small ok"; };
-    img.onerror = () => {
-      img.hidden = true;
-      status.textContent = "This link doesn’t open a picture. On the picture, right-click and choose “Copy image address”.";
-      status.className = "small error";
-    };
-    img.src = url;
-  }, 400);
-}
-$("imageInput").addEventListener("input", checkImage);
-$("imageRemove").addEventListener("click", () => {
-  $("imageInput").value = "";
-  checkImage();
-  onEdit();
-});
 
 /* ---------- Idiomas ----------
    Neil traduce él mismo algunos estudios. Cada traducción es otro Word del MISMO
@@ -1243,7 +1436,7 @@ async function paintVoice(fetchCredits) {
   if (!study.id || isDirty()) {
     info.textContent = saved
       ? "The text changed since it was recorded. Save your changes first, then record it again."
-      : "Save the study first (step 6). Then you can record it in Neil’s voice.";
+      : "Publish the study (or save it as a draft) first. Then you can record it in Neil’s voice.";
     btn.disabled = true;
     return;
   }
@@ -1339,7 +1532,6 @@ window.addEventListener("message", (e) => {
       publishedAt: study.date,
       pdfUrl: null,
       bodyHtml: study.bodyHtml,
-      image: study.image || "",
       audio: study.audio || null, // si el texto cambió, el lector usa la voz de la computadora
       lang: study.lang,
       translations: study.translations // reading-loader.js elige el idioma (botón en la vista previa)
@@ -1410,11 +1602,6 @@ function checkFields() {
     editorProblem("Please write a title.");
     return false;
   }
-  if (imageProblem(study.image)) {
-    $("imageInput").focus();
-    editorProblem("Please check the picture link: " + imageProblem(study.image));
-    return false;
-  }
   if (authorPick() === "other" && !study.author) {
     $("authorOther").focus();
     editorProblem("Please write the name that goes on the study, or choose another option.");
@@ -1430,7 +1617,6 @@ async function save(mode) {
   const data = {
     category: study.category, alsoIn: study.alsoIn || [], title: study.title, subtitle: study.subtitle,
     book: study.book, passage: study.passage, bodyHtml: study.bodyHtml, words: study.words,
-    image: study.image || "",
     sourceName: study.sourceName, author: study.author,
     lang: study.lang, translations: study.translations, // idiomas (ver "Idiomas")
     updatedAt: serverTimestamp(), updatedBy: user.uid
@@ -1473,7 +1659,7 @@ async function save(mode) {
     study.publishAt = data.publishAt instanceof Timestamp ? data.publishAt : Timestamp.now();
   }
   savedSnapshot = snapshot(study);
-  refreshStudies();
+  await refreshStudies(); // así Home ya enseña lo que se acaba de guardar
   return true;
 }
 
@@ -1499,8 +1685,17 @@ $("saveDraftBtn").addEventListener("click", (e) => withBusy(e.currentTarget, asy
   if (await save("draft")) toast("Saved as a draft. It is not on the website.");
 }));
 
+// Publish y Save changes cierran el editor y llevan a Home, donde se ve lo que se subió
+// (quedarse en el editor confundía: ¿sí se publicó?). Save as draft se queda en el editor.
+function leaveToHome(kind) {
+  justSaved = { id: study.id, kind };
+  location.hash = "#home"; // sin cambios pendientes: no pregunta nada
+}
+
 $("saveChangesBtn").addEventListener("click", (e) => withBusy(e.currentTarget, async () => {
-  if (await save("changes")) toast("Changes saved.", liveLink());
+  if (!(await save("changes"))) return;
+  toast("Changes saved.", liveLink());
+  leaveToHome("changes");
 }));
 
 $("publishBtn").addEventListener("click", (e) => withBusy(e.currentTarget, async () => {
@@ -1508,6 +1703,7 @@ $("publishBtn").addEventListener("click", (e) => withBusy(e.currentTarget, async
   if (!(await save("publish"))) return;
   if (future) toast("All set! It will appear on the website on " + niceDate(study.date, true) + ".");
   else toast("Published! “" + study.title + "” is on the website.", liveLink());
+  leaveToHome("publish");
 }));
 
 // ⋮ del editor
@@ -1887,82 +2083,3 @@ $("saveSeasonBtn").addEventListener("click", () => {
   }
   saveSiteConfig({ season }, season.on ? "The seasonal message is on the banner." : "Seasonal message saved (turned off).");
 });
-
-/* ---------- 10. Images: galería de grabados de Doré ----------
-   Se pide EN VIVO a Wikimedia Commons (su API deja hacerlo desde el navegador
-   con origin=*). No se descarga ni se guarda nada: Neil ve la miniatura y
-   "Copy link" copia el enlace de la versión de 960 px, que es la que conviene
-   pegar en "Add a picture" (la original pesa varios MB). */
-
-const DORE_API = "https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*" +
-  "&generator=categorymembers&gcmtitle=" + encodeURIComponent("Category:Doré's English Bible") +
-  "&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url&iiurlwidth=960";
-let dore = null;          // [{ num, title, big, small }] cuando ya cargó
-let doreLoading = false;
-
-// "File:109.Ezra Reads the Law to the People.jpg" → { num: 109, title: "Ezra Reads the Law to the People" }
-function doreName(fileTitle) {
-  const m = fileTitle.replace(/^File:/, "").replace(/\.(jpe?g|png|tiff?)$/i, "").match(/^(\d+)[.\s-]*(.*)$/);
-  return m ? { num: Number(m[1]), title: m[2] } : { num: 9999, title: fileTitle.replace(/^File:/, "") };
-}
-
-async function loadDore() {
-  if (dore || doreLoading) return;
-  doreLoading = true;
-  const list = [];
-  try {
-    let cont = "";
-    for (let i = 0; i < 10; i++) { // máximo 10 vueltas de 50 (sobra: son ~170)
-      const res = await fetch(DORE_API + cont);
-      const json = await res.json();
-      Object.values((json.query && json.query.pages) || {}).forEach((p) => {
-        const info = p.imageinfo && p.imageinfo[0];
-        if (!info || !info.thumburl) return;
-        const big = info.thumburl.split("?")[0];        // 960 px, sin los datos de rastreo
-        const small = big.replace("/960px-", "/330px-"); // miniatura para la galería
-        list.push(Object.assign({ big, small }, doreName(p.title)));
-      });
-      if (!json.continue) break;
-      cont = "&gcmcontinue=" + encodeURIComponent(json.continue.gcmcontinue) + "&continue=" + encodeURIComponent(json.continue.continue);
-    }
-    dore = list.sort((a, b) => a.num - b.num);
-  } catch (e) {
-    console.error("Wikimedia:", e);
-    $("doreStatus").textContent = "The engravings couldn’t load. Please check the internet connection, or use “Open the full collection”.";
-  }
-  doreLoading = false;
-  paintDore();
-}
-
-function paintDore() {
-  if (!dore) return;
-  const words = $("doreSearch").value.trim().toLowerCase();
-  const items = dore.filter((x) => !words || x.title.toLowerCase().includes(words));
-  $("doreStatus").textContent = words ? items.length + " of " + dore.length + " engravings"
-    : dore.length + " engravings, in the order of the Bible";
-  const grid = $("doreGrid");
-  grid.innerHTML = "";
-  items.forEach((x) => {
-    const card = document.createElement("figure");
-    card.className = "dore-card";
-    card.innerHTML = '<a target="_blank" rel="noopener" title="See it bigger"><img loading="lazy" alt=""></a>' +
-      '<figcaption></figcaption><button class="btn small" type="button">Copy link</button>';
-    card.querySelector("a").href = x.big;
-    card.querySelector("img").src = x.small;
-    card.querySelector("img").alt = x.title;
-    card.querySelector("figcaption").textContent = x.title;
-    const btn = card.querySelector("button");
-    btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(x.big);
-        btn.textContent = "Copied ✓";
-        toast("Link copied. Paste it in “Add a picture” when you publish.");
-        setTimeout(() => { btn.textContent = "Copy link"; }, 2500);
-      } catch (e) {
-        prompt("Copy this link:", x.big); // si el navegador no deja copiar solo
-      }
-    });
-    grid.appendChild(card);
-  });
-}
-$("doreSearch").addEventListener("input", paintDore);

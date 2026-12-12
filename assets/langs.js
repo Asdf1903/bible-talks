@@ -18,23 +18,32 @@
    ========================================================= */
 
 // name = cómo se dice en inglés (para el panel) · native = cómo se dice en su idioma (para el sitio)
+// flag = país de la banderita del panel (código de flagcdn.com). Para cambiar una bandera,
+// basta cambiar este código (ej. pt: "br" para Brasil).
 export const LANGS = {
-  en: { name: "English", native: "English" },
-  fr: { name: "French", native: "Français" },
-  es: { name: "Spanish", native: "Español" },
-  ar: { name: "Arabic", native: "العربية", rtl: true },
-  pt: { name: "Portuguese", native: "Português" },
-  de: { name: "German", native: "Deutsch" },
-  it: { name: "Italian", native: "Italiano" },
-  nl: { name: "Dutch", native: "Nederlands" },
-  ru: { name: "Russian", native: "Русский" },
-  uk: { name: "Ukrainian", native: "Українська" },
-  zh: { name: "Chinese", native: "中文" },
-  ko: { name: "Korean", native: "한국어" },
-  hi: { name: "Hindi", native: "हिन्दी" },
-  tl: { name: "Tagalog", native: "Tagalog" },
-  sw: { name: "Swahili", native: "Kiswahili" }
+  en: { name: "English", native: "English", flag: "gb" },
+  fr: { name: "French", native: "Français", flag: "fr" },
+  es: { name: "Spanish", native: "Español", flag: "es" },
+  ar: { name: "Arabic", native: "العربية", rtl: true, flag: "sa" },
+  pt: { name: "Portuguese", native: "Português", flag: "pt" },
+  de: { name: "German", native: "Deutsch", flag: "de" },
+  it: { name: "Italian", native: "Italiano", flag: "it" },
+  nl: { name: "Dutch", native: "Nederlands", flag: "nl" },
+  ru: { name: "Russian", native: "Русский", flag: "ru" },
+  uk: { name: "Ukrainian", native: "Українська", flag: "ua" },
+  zh: { name: "Chinese", native: "中文", flag: "cn" },
+  ko: { name: "Korean", native: "한국어", flag: "kr" },
+  hi: { name: "Hindi", native: "हिन्दी", flag: "in" },
+  tl: { name: "Tagalog", native: "Tagalog", flag: "ph" },
+  sw: { name: "Swahili", native: "Kiswahili", flag: "ke" }
 };
+
+// La banderita de un idioma (imagen chiquita de flagcdn.com; las banderas en emoji
+// no se ven en Windows: salen como letras)
+export function flagUrl(code) {
+  const f = LANGS[code] && LANGS[code].flag;
+  return f ? "https://flagcdn.com/w40/" + f + ".png" : "";
+}
 
 export const langName = (code) => (LANGS[code] || { name: code }).name;
 export const langNative = (code) => (LANGS[code] || { native: code }).native;

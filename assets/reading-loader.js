@@ -47,7 +47,7 @@ function isoDate(ts) {
 }
 
 // Traducciones que Neil había subido como estudios sueltos y que se juntaron dentro de
-// su estudio en inglés (admin/merge.js, 2026-12-12): site/merged = { idViejo: { to, lang } }.
+// su estudio en inglés (página de una sola vez admin/merge.js, ya borrada; 2026-12-12): site/merged = { idViejo: { to, lang } }.
 // Un enlace viejo ya compartido abre el estudio nuevo en ese idioma.
 async function goToMerged() {
   try {
@@ -117,8 +117,7 @@ async function load() {
     category: r.category,
     author: typeof r.author === "string" ? r.author : "Neil Whatmough", // "" = anónimo
     publishedAt: isoDate(r.publishAt),
-    pdfUrl: r.pdfUrl || null,
-    image: r.image || ""
+    pdfUrl: r.pdfUrl || null
   };
   // Cambiar de idioma = la misma página con ?lang=fr (así el enlace que se comparte
   // ya abre en ese idioma). replace: el botón "atrás" no pasa por cada idioma.

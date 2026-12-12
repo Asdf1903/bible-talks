@@ -1088,6 +1088,8 @@ function paintEditor() {
   $("replaceError").hidden = true;
   $("sectionPick").classList.remove("need");
   editorProblem("");
+  addChosen = [];
+  addShowAll = false;
   paintLangs();
   syncEditor();
   refreshPreview(true);
@@ -1260,6 +1262,7 @@ function paintLangs() {
     });
     list.appendChild(row);
   });
+  paintAddLangs();
 }
 
 // La vista previa abre en ese idioma (la lee reading-loader.js; misma pestaña = mismo sessionStorage)
@@ -1280,14 +1283,86 @@ $("origLangInput").addEventListener("change", () => {
   afterLangChange();
 });
 
-$("addLangBtn").addEventListener("click", () => {
-  langFileFor = null;
-  $("langFile").click();
-});
+/* "Add a translation" (para un estudio que ya existe; en uno nuevo todo se sube en el paso 1):
+   igual que el paso 1, casillas con bandera de los idiomas que el estudio todavía no tiene
+   y, por cada una marcada, una caja para arrastrar (o elegir) ese Word. */
+let addChosen = [];   // idiomas marcados que todavía esperan su Word
+let addTarget = null; // a qué caja va el Word que se está eligiendo con la ventana de Windows
+let addShowAll = false;
+
+function paintAddLangs() {
+  const used = [study.lang, ...Object.keys(study.translations)];
+  addChosen = addChosen.filter((c) => !used.includes(c));
+  const chips = $("addLangChips");
+  chips.innerHTML = "";
+  chips.classList.toggle("show-all", addShowAll);
+  Object.keys(LANGS).filter((c) => !used.includes(c)).forEach((code) => {
+    const label = document.createElement("label");
+    label.className = "lang-chip" + (MAIN_LANGS.includes(code) ? "" : " extra");
+    label.innerHTML = '<input type="checkbox">' + flagImg(code) + "<span></span>";
+    label.querySelector("span").textContent = langName(code);
+    const input = label.querySelector("input");
+    input.checked = addChosen.includes(code);
+    input.addEventListener("change", () => {
+      addChosen = input.checked ? [...addChosen, code] : addChosen.filter((c) => c !== code);
+      paintAddLangs();
+    });
+    chips.appendChild(label);
+  });
+  $("addMoreLangsBtn").hidden = addShowAll || !chips.querySelector(".extra");
+
+  const drops = $("addLangDrops");
+  drops.innerHTML = "";
+  addChosen.forEach((code) => {
+    const drop = document.createElement("div");
+    drop.className = "drop-box";
+    drop.tabIndex = 0;
+    drop.setAttribute("role", "button");
+    drop.innerHTML = '<div class="drop-box-head">' + flagImg(code) + "<strong></strong></div>" +
+      '<p class="drop-box-text"></p><p class="drop-box-more small muted">or click to choose it</p>';
+    drop.querySelector("strong").textContent = langName(code);
+    drop.querySelector(".drop-box-text").innerHTML = "Drag the <strong>" + langName(code) + "</strong> Word document here";
+    const choose = () => { addTarget = code; $("langFile").click(); };
+    drop.addEventListener("click", choose);
+    drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); } });
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      drop.classList.remove("over");
+      addTranslation(e.dataTransfer.files[0], code);
+    });
+    drops.appendChild(drop);
+  });
+}
+$("addMoreLangsBtn").addEventListener("click", () => { addShowAll = true; paintAddLangs(); });
+
+// Lee el Word de una traducción nueva y la agrega al estudio (se guarda con Save/Publish)
+async function addTranslation(file, code) {
+  if (!file || !study) return;
+  $("langError").hidden = true;
+  const { result, error } = await readWord(file);
+  if (error) {
+    $("langError").innerHTML = "<strong>" + langName(code) + ":</strong> " + error;
+    $("langError").hidden = false;
+    return;
+  }
+  study.translations[code] = { title: result.title, subtitle: result.subtitle, bodyHtml: result.bodyHtml,
+                               words: result.words, sourceName: file.name, audio: null };
+  addChosen = addChosen.filter((c) => c !== code);
+  const guessed = guessLang(result.bodyHtml);
+  toast(guessed !== code
+    ? langName(code) + " added, but it looks like " + langName(guessed) + ". If it’s the wrong file, remove it. Then save."
+    : langName(code) + " translation added. Check the preview, then save.");
+  showLangInPreview(code);
+  afterLangChange();
+}
 
 $("langFile").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
+  if (addTarget) { const code = addTarget; addTarget = null; addTranslation(file, code); return; }
   if (!file || !study) return;
   $("langError").hidden = true;
   const { result, error } = await readWord(file);
@@ -1432,14 +1507,11 @@ async function paintVoice(fetchCredits) {
     return;
   }
 
-  // Se graba lo que está guardado: primero guardar
-  if (!study.id || isDirty()) {
-    info.textContent = saved
-      ? "The text changed since it was recorded. Save your changes first, then record it again."
-      : "Publish the study (or save it as a draft) first. Then you can record it in Neil’s voice.";
-    btn.disabled = true;
-    return;
-  }
+  // Se graba lo que está guardado. Si falta guardar, el botón guarda primero solo
+  // (nuevo → borrador; publicado → sus cambios). Neil ya no tiene que guardar antes (2026-12-12).
+  const mustSave = !study.id || isDirty();
+  const saveNote = !study.id ? " Recording saves the study as a draft first (it is not on the website until you publish it)."
+    : mustSave ? (study.status === "published" ? " Recording saves your changes first." : " Recording saves the draft first.") : "";
 
   const pending = !!voiceUnsaved && voiceUnsaved.studyId === study.id && voiceUnsaved.result.fingerprint === p.fingerprint;
   const left = voiceCredits ? voiceCredits.left : null;
@@ -1452,12 +1524,27 @@ async function paintVoice(fetchCredits) {
            : "Not recorded yet: the website reads it with the computer’s voice. ") +
     "Recording takes about a minute and uses about " + p.cost.toLocaleString("en-US") + " voice credits" +
     (left != null ? "; " + left.toLocaleString("en-US") + " left this month" + resets : "") + "." +
-    (enough ? "" : " Not enough credits for this study.");
+    (enough ? "" : " Not enough credits for this study.") + saveNote;
   btn.disabled = !enough;
 }
 
 $("voiceBtn").addEventListener("click", async () => {
-  if (voiceBusy || !study || !study.id || isDirty()) return;
+  if (voiceBusy || !study) return;
+  // Primero guardar lo que falte (ver paintVoice): nuevo o borrador → borrador; publicado → cambios
+  if (!study.id || isDirty()) {
+    const btn = $("voiceBtn");
+    btn.disabled = true;
+    let ok = false;
+    try { ok = await save(study.status === "published" ? "changes" : "draft"); }
+    catch (e) { console.error(e); editorProblem("It couldn’t be saved. Please check the internet connection and try again."); }
+    syncEditor();
+    if (!ok) { // falta algo (sección, título…): el mensaje ya salió arriba de Publish
+      $("voiceError").textContent = "Please fix the problem shown in the Publish box, then try again.";
+      $("voiceError").hidden = false;
+      paintVoice();
+      return;
+    }
+  }
   const id = study.id;
   const lang = voiceLangNow();
   const isOriginal = lang === study.lang;

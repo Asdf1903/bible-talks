@@ -404,10 +404,16 @@
                 <select id="origLangInput"></select>
               </label>
               <div class="lang-list" id="langList"></div>
-              <button class="btn small" id="addLangBtn" type="button">+ Add a translation</button>
+              <!-- Agregar una traducción después (ej. una semana luego): igual que el paso 1,
+                   casillas con bandera → una caja por idioma para arrastrar su Word -->
+              <div class="add-langs" id="addLangs">
+                <p class="small add-langs-title"><strong>Add a translation:</strong> tick its language, then drag its Word document into the box.</p>
+                <div class="lang-chips" id="addLangChips"></div>
+                <button class="link-btn more-langs" id="addMoreLangsBtn" type="button">More languages ▾</button>
+                <div class="new-drops" id="addLangDrops"></div>
+              </div>
               <input type="file" id="langFile" accept=".docx" hidden>
-              <p class="small muted" id="langHelp">Did you translate this study? Add the Word document of each translation here.
-                Visitors can switch language with a button on the study.</p>
+              <p class="small muted" id="langHelp">Visitors can switch language with a button on the study.</p>
               <p class="error small" id="langError" hidden></p>
             </div>
 

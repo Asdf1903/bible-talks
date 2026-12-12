@@ -353,6 +353,25 @@ window.BibleReader = { start: function (reading) {
   $("fontDown").addEventListener("click", function () { if (sizeIndex > 0) applySize(sizeIndex - 1); });
   $("fontUp").addEventListener("click", function () { if (sizeIndex < SIZES.length - 1) applySize(sizeIndex + 1); });
 
+  /* Velocidad de Listen (panel "Aa"): Slower 0.85 · Normal 1 · Faster 1.15. Se recuerda (bt-speed).
+     Con la voz de Neil cambia al momento (playbackRate: el tono no cambia y el resaltado
+     sigue al audio); con la voz de la computadora, desde la siguiente oración. */
+  var speed = parseFloat(load("bt-speed", "1")) || 1;
+  function paintSpeed() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-speed]"), function (b) {
+      b.setAttribute("aria-pressed", String(parseFloat(b.dataset.speed) === speed));
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-speed]"), function (b) {
+    b.addEventListener("click", function () {
+      speed = parseFloat(b.dataset.speed) || 1;
+      save("bt-speed", String(speed));
+      if (neil) neil.playbackRate = speed;
+      paintSpeed();
+    });
+  });
+  paintSpeed();
+
   /* ---------- 5. Modo nocturno ---------- */
 
   var ICON_MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
@@ -636,7 +655,7 @@ window.BibleReader = { start: function (reading) {
 
     var u = new SpeechSynthesisUtterance(unit.text);
     if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = readLang === "en" ? "en-US" : readLang; }
-    u.rate = 0.92; // un poco más pausado que lo normal
+    u.rate = 0.92 * speed; // un poco más pausado que lo normal, por la velocidad elegida en "Aa"
     u.onboundary = function (e) {
       if (mySession !== session || !info.map || (e.name && e.name !== "word")) return;
       markWord(info, unit, e.charIndex, e.charLength);
@@ -875,6 +894,8 @@ window.BibleReader = { start: function (reading) {
   function neilSetup() {
     neil = new Audio(reading.audio.url);
     neil.preload = "auto";
+    neil.playbackRate = speed; // la velocidad elegida en "Aa"
+    neil.defaultPlaybackRate = speed;
     neilTimes = reading.audio.blockTimes;
     neil.addEventListener("timeupdate", neilTick);
     // Pausa o play desde afuera (pantalla bloqueada, audífonos): el botón se entera

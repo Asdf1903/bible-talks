@@ -111,6 +111,12 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg>
         Messages <span class="nav-badge" id="navMsgCount" hidden></span>
       </a>
+      <!-- QR del sitio para imprimir y repartir en papel -->
+      <a class="nav-item" href="#qr" data-nav="qr">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>
+        QR code
+      </a>
+
       <!-- La cinta de la portada: qué se ve, qué sigue, y los ajustes de Neil -->
       <a class="nav-item" href="#site" data-nav="site">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5"/></svg>
@@ -216,6 +222,25 @@
         </div>
         <div class="msg-list" id="msgList"></div>
         <p class="empty" id="msgEmpty" hidden></p>
+      </section>
+
+      <!-- ===== QR code: el código del sitio, para imprimirlo y repartirlo en papel =====
+           Siempre apunta a https://bible-talks.com (lo impreso dura años). Lógica en admin.js, sección 10. -->
+      <section class="view" id="view-qr" hidden>
+        <div class="view-head">
+          <h1>QR code for the website</h1>
+        </div>
+        <p class="muted site-intro">Print it and hand it out. People point their phone’s camera at the code
+          and the website opens. No need to spell the address.</p>
+        <div class="qr-print-layout">
+          <div class="qr-card" id="qrCardPreview"></div>
+          <div class="qr-print-actions">
+            <button class="btn primary" id="printQrBig" type="button">Print one big page</button>
+            <button class="btn" id="printQrCards" type="button">Print a sheet of 8 small cards</button>
+            <p class="small muted">The small cards have dotted lines: cut them out and give one to each person.</p>
+            <p class="small muted">It opens <strong id="qrSiteName"></strong></p>
+          </div>
+        </div>
       </section>
 
       <!-- ===== Site pages: la cinta de la portada =====
@@ -539,9 +564,14 @@
   <!-- Menú ⋮ (uno solo, se mueve junto al botón que lo abrió) -->
   <div class="pop-menu" id="popMenu" role="menu" hidden></div>
 
+  <!-- Lo que se imprime (QR code): en pantalla no se ve; admin.js lo llena antes de imprimir -->
+  <div class="print-area" id="printArea" aria-hidden="true"></div>
+
   <!-- Avisos cortos abajo ("Saved", "Published") -->
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <!-- Dibujar el código QR (sección QR code) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
   <!-- Convertir Word a HTML -->
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.0/mammoth.browser.min.js"></script>
   <script src="../assets/word-to-reading.js"></script>

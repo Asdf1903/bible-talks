@@ -415,7 +415,24 @@ window.BibleReader = { start: function (reading) {
     closePanels(panel);
     panel.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
+    if (open) fitPanel(panel);
   }
+  // Que el panelito quepa en la pantalla: abre pegado a la derecha de su botón, pero si
+  // se sale por un lado (celular angosto, botón a media barra), se recorre hasta caber.
+  function fitPanel(panel) {
+    panel.style.right = "";
+    panel.style.left = "";
+    var margin = 8;
+    var r = panel.getBoundingClientRect();
+    var wide = document.documentElement.clientWidth;
+    var shift = 0;
+    if (r.left < margin) shift = margin - r.left;                       // se sale por la izquierda → a la derecha
+    else if (r.right > wide - margin) shift = (wide - margin) - r.right; // se sale por la derecha → a la izquierda
+    if (shift) panel.style.right = (parseFloat(getComputedStyle(panel).right) || 0) - shift + "px";
+  }
+  window.addEventListener("resize", function () {
+    [aaPanel, langMenu].forEach(function (p) { if (!p.hidden) fitPanel(p); });
+  });
   aaBtn.addEventListener("click", function (e) { e.stopPropagation(); togglePanel(aaBtn, aaPanel); });
   langBtn.addEventListener("click", function (e) { e.stopPropagation(); togglePanel(langBtn, langMenu); });
   document.addEventListener("click", function (e) {

@@ -139,7 +139,8 @@ body.reader {
   top: calc(100% + 8px);
   right: 0;
   z-index: 30;
-  min-width: 230px;
+  min-width: min(230px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px); /* reader.js (fitPanel) lo recorre para que quepa */
   padding: 8px;
   border: 1px solid var(--rule);
   border-radius: 14px;

@@ -1888,3 +1888,148 @@ textarea {
 .voice-langs[hidden] {
   display: none;
 }
+
+/* ---------- 10. QR code para imprimir ---------- */
+.qr-print-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+.qr-print-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 22rem;
+}
+.qr-print-actions p {
+  margin: 0;
+}
+/* La tarjeta (igual en pantalla y en papel): blanco con negro, para que la lea cualquier cámara */
+.qr-card {
+  width: 18rem;
+  padding: 22px;
+  border-radius: 16px;
+  background: #fff;
+  color: #111;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+.qr-card-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-family: "Cinzel", serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.qr-card-brand img {
+  width: 2.2em;
+  height: auto;
+}
+.qr-card-sub {
+  margin: 2px 0 14px;
+  font-size: 0.95rem;
+  font-style: italic;
+}
+.qr-card-code svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.qr-card-hint {
+  margin: 14px 0 2px;
+  font-weight: 700;
+}
+.qr-card-url {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+.print-area {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: letter;
+    margin: 12mm;
+  }
+  body.printing > *:not(#printArea),
+  body.printing::before,
+  body.printing::after {
+    display: none !important;
+  }
+  body.printing {
+    background: #fff !important;
+  }
+  body.printing .print-area {
+    display: block;
+  }
+  .print-area .qr-card {
+    box-shadow: none;
+    border-radius: 0;
+  }
+  /* Una hoja grande: la tarjeta al centro, el código de ~13 cm */
+  .print-area.big .qr-card {
+    width: 15cm;
+    margin: 1.5cm auto 0;
+    padding: 0;
+  }
+  .print-area.big .qr-card-brand {
+    font-size: 30pt;
+  }
+  .print-area.big .qr-card-sub {
+    margin: 4pt 0 24pt;
+    font-size: 16pt;
+  }
+  .print-area.big .qr-card-code {
+    width: 13cm;
+    margin: 0 auto;
+  }
+  .print-area.big .qr-card-hint {
+    margin-top: 22pt;
+    font-size: 18pt;
+  }
+  .print-area.big .qr-card-url {
+    font-size: 18pt;
+  }
+  /* 8 tarjetitas (2 × 4) con línea punteada para recortar */
+  .print-area.cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: 62mm;
+  }
+  .print-area.cards .qr-card {
+    width: auto;
+    padding: 4mm;
+    border: 1px dashed #999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    break-inside: avoid;
+  }
+  .print-area.cards .qr-card-brand {
+    font-size: 13pt;
+  }
+  .print-area.cards .qr-card-brand img {
+    width: 1.8em;
+  }
+  .print-area.cards .qr-card-sub {
+    margin: 0 0 2mm;
+    font-size: 8pt;
+  }
+  .print-area.cards .qr-card-code {
+    width: 34mm;
+  }
+  .print-area.cards .qr-card-hint {
+    margin: 2mm 0 0;
+    font-size: 8pt;
+  }
+  .print-area.cards .qr-card-url {
+    font-size: 9pt;
+  }
+}

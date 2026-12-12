@@ -10,6 +10,7 @@
      7. Guardar, publicar, quitar del sitio, papelera, historial
      8. Messages: lo que la gente manda desde Contact
      9. Site pages: la cinta de la portada (qué se ve, qué sigue, ajustes)
+    10. QR code: el código del sitio para imprimir (una hoja grande o 8 tarjetitas)
    Sin fotos en los estudios: Neil no quiere imágenes (2026-12-12).
    Los datos se guardan en Firestore, colección `readings`.
    ========================================================= */
@@ -206,7 +207,7 @@ onAuthStateChanged(auth, async (u) => {
 // La dirección dice qué cuarto se ve:
 //   #home · #studies (= On the website) · #studies/<pestaña> (4 carpetas)
 //   #studies/<pestaña>/<sección o all> (dentro de una carpeta)
-//   #bin · #messages · #messages/archived · #site (Site pages)
+//   #bin · #messages · #messages/archived · #site (Site pages) · #qr (QR para imprimir)
 //   #study/<id> (un estudio) · #new (el que se acaba de subir, aún sin guardar)
 
 let currentHash = "";
@@ -233,6 +234,9 @@ async function route() {
     studiesSection = sub === "all" || CATEGORIES.some((c) => c.id === sub) ? sub : null;
     showView("studies");
     paintStudies();
+  } else if (room === "qr") {
+    showView("qr");
+    paintQr();
   } else if (room === "bin") {
     showView("bin");
     paintBin();
@@ -2170,3 +2174,54 @@ $("saveSeasonBtn").addEventListener("click", () => {
   }
   saveSiteConfig({ season }, season.on ? "The seasonal message is on the banner." : "Seasonal message saved (turned off).");
 });
+
+/* ---------- 10. QR code: el código del sitio para imprimir ----------
+   Neil reparte el QR en papel. Siempre apunta a bible-talks.com (no a la dirección
+   del panel): lo impreso dura años. La librería qrcode-generator se carga por CDN
+   en admin/index.html. "Print" llena #printArea y abre la ventana de imprimir;
+   admin.css (@media print) esconde todo lo demás. */
+const SITE_URL = "https://bible-talks.com";
+
+// Una tarjeta: logo, nombre, código, instrucción y dirección
+function qrCard() {
+  const card = document.createElement("div");
+  card.className = "qr-card";
+  if (typeof qrcode !== "function") {
+    card.innerHTML = '<p class="error">The QR code could not load. Please check the internet connection and open this page again.</p>';
+    return card;
+  }
+  const qr = qrcode(0, "M"); // "M": aguanta algo de doblez o suciedad en el papel
+  qr.addData(SITE_URL);
+  qr.make();
+  card.innerHTML =
+    '<div class="qr-card-brand"><img src="../assets/img/logo.svg" alt=""><span>Bible Talks</span></div>' +
+    '<p class="qr-card-sub">Bible studies by Neil Whatmough</p>' +
+    '<div class="qr-card-code">' + qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }) + "</div>" +
+    '<p class="qr-card-hint">Point your phone’s camera here</p>' +
+    '<p class="qr-card-url">' + SITE_URL.replace(/^https:\/\//, "") + "</p>";
+  return card;
+}
+
+function paintQr() {
+  const box = $("qrCardPreview");
+  box.replaceWith(Object.assign(qrCard(), { id: "qrCardPreview" }));
+  $("qrSiteName").textContent = SITE_URL.replace(/^https:\/\//, "");
+}
+
+function printQr(kind) {
+  const area = $("printArea");
+  area.innerHTML = "";
+  area.className = "print-area " + kind;
+  for (let i = 0; i < (kind === "cards" ? 8 : 1); i++) area.appendChild(qrCard());
+  document.body.classList.add("printing");
+  // Esperar a que el logo esté listo antes de abrir la ventana de imprimir
+  const imgs = Array.from(area.querySelectorAll("img"));
+  Promise.all(imgs.map((img) => img.complete ? null : new Promise((ok) => { img.onload = img.onerror = ok; })))
+    .then(() => window.print());
+}
+window.addEventListener("afterprint", () => {
+  document.body.classList.remove("printing");
+  $("printArea").innerHTML = "";
+});
+$("printQrBig").addEventListener("click", () => printQr("big"));
+$("printQrCards").addEventListener("click", () => printQr("cards"));

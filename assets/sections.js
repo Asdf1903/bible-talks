@@ -48,3 +48,7 @@ export function sectionIcon(id) {
   const s = sectionById(id);
   return s ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + s.icon + "</svg>" : "";
 }
+
+// ¿El estudio r sale en la sección id? Su sección principal (category) o las de
+// "Also show it in" (alsoIn: ["good-news", …]). Neil quiere algunos en dos lados (2026-12-12).
+export const inSection = (r, id) => r.category === id || (Array.isArray(r.alsoIn) && r.alsoIn.includes(id));

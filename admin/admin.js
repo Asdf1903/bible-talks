@@ -23,7 +23,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { planSlides, upcomingChanges, upcomingVerses, verseList, safeLink } from "../assets/ribbon.js";
 import { VERSES } from "../assets/verses.js";
-import { sectionIcon } from "../assets/sections.js";
+import { sectionIcon, inSection } from "../assets/sections.js";
 import { plan as voicePlan, getCredits, makeAudio, saveAudio, voiceMessage } from "./voice.js";
 import { LANGS, langName, guessLang, studyLangs } from "../assets/langs.js";
 
@@ -388,7 +388,7 @@ function fileRow(item) {
   const date = niceDate(tsToIso(r.publishAt));
   row.querySelector("strong").textContent = r.title || "(no title)";
   const langs = studyLangs(r);
-  row.querySelector(".sub").textContent = catName(r.category) + " · " + date +
+  row.querySelector(".sub").textContent = [r.category, ...(r.alsoIn || [])].map(catName).join(" + ") + " · " + date +
     (langs.length > 1 ? " · " + langs.map((c) => c.toUpperCase()).join(" ") : ""); // traducciones
   paintSection(row.querySelector(".c-section"), r.category);
   row.querySelector(".c-date").textContent = date;
@@ -495,7 +495,7 @@ function paintStudies() {
   folders.innerHTML = "";
   if (showFolders) {
     CATEGORIES.forEach((c) => {
-      const k = inTab.filter((x) => x.data.category === c.id).length;
+      const k = inTab.filter((x) => inSection(x.data, c.id)).length;
       const a = document.createElement("a");
       a.className = "folder sec-" + c.id + (k ? "" : " is-empty");
       a.href = "#studies/" + studiesTab + "/" + c.id;
@@ -523,7 +523,7 @@ function paintStudies() {
   $("sortInput").value = sortBy;
 
   const items = showFolders ? [] : sortItems(inTab.filter((x) =>
-    (words || studiesSection === "all" || x.data.category === studiesSection) &&
+    (words || studiesSection === "all" || inSection(x.data, studiesSection)) &&
     (!words || ((x.data.title || "") + " " + (x.data.subtitle || "")).toLowerCase().includes(words))));
 
   const list = $("studiesList");
@@ -633,7 +633,7 @@ window.addEventListener("scroll", closePop, true);
 function newStudy() {
   return { id: null, category: "", title: "", subtitle: "", book: "", passage: "",
            bodyHtml: "", words: 0, sourceName: "", status: "draft", date: todayIso(),
-           publishAt: null, warnings: [], author: NEIL, image: "", audio: null,
+           publishAt: null, warnings: [], author: NEIL, image: "", audio: null, alsoIn: [],
            lang: "en", translations: {} }; // idiomas: ver "Idiomas" más abajo
 }
 
@@ -756,6 +756,29 @@ function setCategory(id) {
   document.querySelectorAll('input[name="category"]').forEach((r) => { r.checked = r.value === id; });
 }
 
+// "Also show it in": el mismo estudio puede salir en otras secciones además de la suya
+// (campo alsoIn). Una casilla por sección; la de la sección elegida arriba se esconde.
+CATEGORIES.forEach((c) => {
+  const label = document.createElement("label");
+  label.className = "also-option";
+  label.innerHTML = '<input type="checkbox" name="alsoIn"><span></span>';
+  label.querySelector("input").value = c.id;
+  label.lastChild.textContent = c.name;
+  $("alsoPick").appendChild(label);
+});
+const getAlsoIn = () => [...document.querySelectorAll('input[name="alsoIn"]:checked')].map((x) => x.value);
+function setAlsoIn(ids) {
+  document.querySelectorAll('input[name="alsoIn"]').forEach((x) => { x.checked = (ids || []).includes(x.value); });
+}
+function paintAlsoIn() {
+  const main = getCategory();
+  $("alsoPick").hidden = !main;
+  document.querySelectorAll('input[name="alsoIn"]').forEach((x) => {
+    x.parentElement.hidden = x.value === main;
+    if (x.value === main) x.checked = false;
+  });
+}
+
 // Paso "Whose name goes on it?": Neil, anónimo u otro nombre.
 // En Firestore: author = "Neil Whatmough" · "" (anónimo) · el otro nombre
 function getAuthor() {
@@ -781,7 +804,7 @@ BOOKS.forEach((b) => {
 
 function loadStudy(id, r) {
   if (!study || study.id !== id) { resetVoice(); voiceLang = ""; } // otro estudio: empezar de cero
-  study = { id, category: r.category, title: r.title, subtitle: r.subtitle || "", book: r.book || "",
+  study = { id, category: r.category, alsoIn: Array.isArray(r.alsoIn) ? r.alsoIn.slice() : [], title: r.title, subtitle: r.subtitle || "", book: r.book || "",
             passage: r.passage || "", bodyHtml: r.bodyHtml, words: r.words || 0,
             sourceName: r.sourceName || "", status: r.status, date: tsToIso(r.publishAt),
             publishAt: r.publishAt || null, warnings: [],
@@ -800,7 +823,7 @@ function snapshot(s) {
   const tr = Object.keys(s.translations || {}).sort()
     .map((k) => [k, s.translations[k].title, s.translations[k].subtitle, s.translations[k].bodyHtml]);
   return JSON.stringify([s.category, s.title, s.subtitle, s.book, s.passage, s.date, s.bodyHtml, s.author, s.image,
-    s.lang, tr]);
+    s.lang, tr, (s.alsoIn || []).slice().sort()]);
 }
 function isDirty() {
   return !!study && document.body.dataset.view === "study" && snapshot(study) !== savedSnapshot;
@@ -811,6 +834,7 @@ const isBiblical = () => !!(CATEGORIES.find((c) => c.id === study.category) || {
 // Llena el editor con el estudio abierto
 function paintEditor() {
   setCategory(study.category);
+  setAlsoIn(study.alsoIn);
   $("titleInput").value = study.title;
   $("subtitleInput").value = study.subtitle;
   $("bookInput").value = study.book;
@@ -842,6 +866,7 @@ function paintWords() {
 // Lee los campos y los guarda en `study`
 function readFields() {
   study.category = getCategory();
+  study.alsoIn = getAlsoIn().filter((id) => id !== study.category);
   study.title = $("titleInput").value.trim();
   study.subtitle = $("subtitleInput").value.trim();
   study.book = isBiblical() ? $("bookInput").value : "";
@@ -868,6 +893,7 @@ function syncEditor() {
 
   const c = CATEGORIES.find((x) => x.id === study.category);
   $("categoryAbout").textContent = c ? c.about : "Where it will appear on the website.";
+  paintAlsoIn();
   $("passageFields").hidden = !isBiblical();
   $("authorOther").hidden = authorPick() !== "other";
 
@@ -902,6 +928,7 @@ function onEdit(e) {
   $(id).addEventListener("input", onEdit);
 });
 $("sectionPick").addEventListener("change", onEdit);
+$("alsoPick").addEventListener("change", onEdit);
 document.querySelectorAll('input[name="author"]').forEach((r) => r.addEventListener("change", (e) => {
   onEdit(e);
   if (r.value === "other" && r.checked) $("authorOther").focus();
@@ -1401,7 +1428,7 @@ function checkFields() {
 async function save(mode) {
   if (!checkFields()) return false;
   const data = {
-    category: study.category, title: study.title, subtitle: study.subtitle,
+    category: study.category, alsoIn: study.alsoIn || [], title: study.title, subtitle: study.subtitle,
     book: study.book, passage: study.passage, bodyHtml: study.bodyHtml, words: study.words,
     image: study.image || "",
     sourceName: study.sourceName, author: study.author,

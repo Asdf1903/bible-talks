@@ -14,7 +14,7 @@
    ========================================================= */
 import { db } from "./firebase.js";
 import { getDoc, doc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-import { SECTIONS, sectionName, sectionIcon } from "./sections.js";
+import { SECTIONS, sectionName, sectionIcon, inSection } from "./sections.js";
 import { planSlides } from "./ribbon.js";
 import { getPublished, readingLink, readTime } from "./studies.js";
 import { studyLangs, inLang, pickLang, langNative } from "./langs.js";
@@ -155,7 +155,7 @@ function paintSections(items) {
   document.querySelectorAll(".sections").forEach((grid) => {
     grid.innerHTML = "";
     SECTIONS.forEach((s) => {
-      const n = items.filter((x) => x.data.category === s.id).length;
+      const n = items.filter((x) => inSection(x.data, s.id)).length;
       const a = el("a", "tile sec-" + s.id);
       a.href = "#" + s.id;
       const icon = el("span", "tile-icon");
@@ -255,7 +255,7 @@ function paintSectionView(s) {
   const grid = $("studyGrid");
   grid.innerHTML = "";
   if (allStudies === null) { $("catCount").textContent = "Loading…"; $("catEmpty").hidden = true; return; }
-  const items = allStudies.filter((x) => x.data.category === s.id);
+  const items = allStudies.filter((x) => inSection(x.data, s.id));
   items.forEach((x) => grid.appendChild(studyRow(x)));
   $("catCount").textContent = items.length === 1 ? "1 study" : items.length ? items.length + " studies" : "";
   $("catEmpty").hidden = items.length > 0;

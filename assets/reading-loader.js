@@ -46,6 +46,21 @@ function isoDate(ts) {
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
 
+// Traducciones que Neil había subido como estudios sueltos y que se juntaron dentro de
+// su estudio en inglés (admin/merge.js, 2026-12-12): site/merged = { idViejo: { to, lang } }.
+// Un enlace viejo ya compartido abre el estudio nuevo en ese idioma.
+async function goToMerged() {
+  try {
+    const m = await getDoc(doc(db, "site", "merged"));
+    const to = m.exists() && m.data()[id];
+    if (!to || !to.to) return false;
+    location.replace("reading.html?id=" + encodeURIComponent(to.to) + "&lang=" + encodeURIComponent(to.lang || ""));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function showMissing() {
   document.getElementById("pages").innerHTML =
     '<div class="reading-missing"><h1>Reading not found</h1>' +
@@ -91,10 +106,10 @@ async function load() {
     snap = await getDoc(doc(db, "readings", id));
   } catch (e) {
     // "permission-denied" = no está publicada y no eres Neil/Isra
-    showMissing();
+    if (!(await goToMerged())) showMissing();
     return;
   }
-  if (!snap.exists()) { showMissing(); return; }
+  if (!snap.exists()) { if (!(await goToMerged())) showMissing(); return; }
 
   const r = snap.data();
   const base = {

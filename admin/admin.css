@@ -1004,6 +1004,24 @@ textarea:focus {
   border-color: #b45309;
 }
 
+/* "Also show it in": casillas para que el estudio salga también en otra sección */
+.also-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 10px;
+}
+.also-pick[hidden] { display: none; }
+.also-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.also-option[hidden] { display: none; }
+.also-option input { width: 18px; height: 18px; }
+
 /* Color de cada sección: --c viene de styles.css (.sec-good-news, etc.) */
 .sec-dot {
   display: inline-block;
